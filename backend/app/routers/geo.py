@@ -4,6 +4,7 @@ import logging
 from typing import List
 import httpx
 from fastapi import APIRouter, Query
+from pydantic import BaseModel
 
 from app.schemas.user import CitySearchResult
 
@@ -12,6 +13,18 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/geo", tags=["Geocoding"])
 
 OPEN_METEO_GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
+# Polityka Nominatim wymaga identyfikowalnego User-Agent (oraz max ~1 zapytanie/s).
+NOMINATIM_HEADERS = {"User-Agent": "AirQ-Predictor/1.0 (student project)"}
+# Kolejność: od najbardziej do najmniej konkretnej nazwy miejscowości.
+PLACE_KEYS = ("city", "town", "village", "municipality", "hamlet", "suburb", "county")
+
+
+class ReverseGeocodeResult(BaseModel):
+    """Nearest place name for a point on the map (may be empty)."""
+
+    name: str | None = None
+    display_name: str | None = None
 
 
 @router.get(
@@ -62,3 +75,40 @@ async def search_cities(
     except Exception as exc:
         logger.warning(f"Error querying Open-Meteo Geocoding API: {exc}")
         return []
+
+
+@router.get(
+    "/reverse",
+    response_model=ReverseGeocodeResult,
+    summary="Nazwa miejscowości dla współrzędnych (reverse geocoding)",
+)
+async def reverse_geocode(
+    lat: float = Query(..., ge=-90, le=90, description="Szerokość geograficzna"),
+    lon: float = Query(..., ge=-180, le=180, description="Długość geograficzna"),
+):
+    """Find the nearest place name for exact coordinates picked on the map.
+
+    Never fails the request: when the external service is unavailable an empty
+    result is returned and the frontend falls back to showing the coordinates.
+    """
+    params = {
+        "format": "jsonv2",
+        "lat": lat,
+        "lon": lon,
+        "zoom": 14,
+        "addressdetails": 1,
+        "accept-language": "pl",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0, headers=NOMINATIM_HEADERS) as client:
+            response = await client.get(NOMINATIM_REVERSE_URL, params=params)
+            response.raise_for_status()
+            data = response.json()
+    except Exception as exc:
+        logger.warning(f"Error querying Nominatim reverse geocoding: {exc}")
+        return ReverseGeocodeResult()
+
+    address = data.get("address") or {}
+    name = next((address[key] for key in PLACE_KEYS if address.get(key)), None)
+    return ReverseGeocodeResult(name=name, display_name=data.get("display_name"))
