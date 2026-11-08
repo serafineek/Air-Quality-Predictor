@@ -1,81 +1,98 @@
-import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { WiStrongWind } from 'react-icons/wi';
-import { FiLogOut, FiUser, FiMapPin, FiGrid } from 'react-icons/fi';
+import { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { FiChevronDown } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
+import Logo from './Logo';
 import '../styles/Navbar.css';
+
+function UserMenu({ user, onLogout }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => {
+      if (e.type === 'keydown' && e.key !== 'Escape') return;
+      if (e.type === 'mousedown' && rootRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
+
+  return (
+    <div className="user-menu" ref={rootRef}>
+      <button
+        type="button"
+        className="user-menu-trigger"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        Profil
+        <FiChevronDown aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="user-menu-panel" role="menu">
+          <p className="user-menu-email" title={user.email}>
+            {user.email}
+          </p>
+          <Link to="/profile" role="menuitem" onClick={() => setOpen(false)}>
+            Profil i miejscowość
+          </Link>
+          <Link to="/profile#haslo" role="menuitem" onClick={() => setOpen(false)}>
+            Zmień hasło
+          </Link>
+          <button type="button" role="menuitem" onClick={onLogout}>
+            Wyloguj
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Navbar() {
   const { user, token, logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
 
   const handleLogout = () => {
     logout();
-    navigate('/login');
+    navigate('/dashboard');
   };
 
-  const isDashboardActive = location.pathname === '/dashboard' || location.pathname === '/';
-  const isProfileActive = location.pathname === '/profile';
+  const loggedIn = Boolean(token && user);
 
   return (
-    <nav className="navbar">
-      <div className="navbar-inner">
-        <Link to="/" className="navbar-brand">
-          <WiStrongWind className="brand-icon" />
-          <span className="brand-text">AirQ Predictor</span>
+    <header className="topbar">
+      <div className="topbar-inner">
+        <Link to="/" className="brand" aria-label="AirQ, strona główna">
+          <Logo size={40} />
+          <span>AirQ</span>
         </Link>
 
-        <div className="navbar-right">
-          {token && user ? (
-            <div className="navbar-user">
-              {/* Navigation links */}
-              <div className="navbar-nav-links">
-                <Link
-                  to="/dashboard"
-                  className={`nav-link ${isDashboardActive ? 'active' : ''}`}
-                >
-                  <FiGrid className="nav-icon" />
-                  <span>Dashboard</span>
-                </Link>
-              </div>
+        <nav className="topnav" aria-label="Główna nawigacja">
+          <NavLink to="/dashboard">Stan powietrza</NavLink>
+        </nav>
 
-              {/* Profile Link */}
-              <Link
-                to="/profile"
-                className={`user-info user-profile-link ${isProfileActive ? 'active' : ''}`}
-                title="Mój Profil i Ustawienia Miejscowości"
-              >
-                <FiUser className="user-icon" />
-                <span className="user-name">{user.username}</span>
-                {user.city && (
-                  <span className="navbar-city-tag" title={`Domyślna miejscowość: ${user.city}`}>
-                    <FiMapPin /> {user.city}
-                  </span>
-                )}
-              </Link>
-
-              <button
-                className="btn-logout"
-                onClick={handleLogout}
-                title="Wyloguj się z systemu"
-              >
-                <FiLogOut />
-                <span>Wyloguj</span>
-              </button>
-            </div>
+        <div className="topbar-end">
+          {loggedIn ? (
+            <UserMenu user={user} onLogout={handleLogout} />
           ) : (
-            <div className="navbar-auth-links">
-              <Link to="/login" className="nav-link">
-                Logowanie
-              </Link>
-              <Link to="/register" className="nav-link nav-link-accent">
+            <>
+              <NavLink to="/login">Logowanie</NavLink>
+              <Link to="/register" className="btn btn-small">
                 Rejestracja
               </Link>
-            </div>
+            </>
           )}
         </div>
       </div>
-    </nav>
+    </header>
   );
 }
 

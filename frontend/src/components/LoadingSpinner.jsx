@@ -1,10 +1,10 @@
 import '../styles/LoadingSpinner.css';
 
-function LoadingSpinner({ size = 40, text = 'Ładowanie...' }) {
+function LoadingSpinner({ text = 'Ładowanie…', size = 22 }) {
   return (
-    <div className="spinner-container">
-      <div className="spinner" style={{ width: size, height: size }} />
-      {text && <p className="spinner-text">{text}</p>}
+    <div className="spinner-container" role="status">
+      <span className="spinner" style={{ width: size, height: size }} />
+      {text && <span className="spinner-text">{text}</span>}
     </div>
   );
 }

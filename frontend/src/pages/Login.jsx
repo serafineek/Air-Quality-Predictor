@@ -1,10 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { FiMail, FiLock, FiLogIn } from 'react-icons/fi';
-import { WiDust } from 'react-icons/wi';
 import { useAuth } from '../context/AuthContext';
-import LoadingSpinner from '../components/LoadingSpinner';
 import '../styles/Auth.css';
 
 function Login() {
@@ -20,20 +17,20 @@ function Login() {
     setError('');
 
     if (!email.trim() || !password.trim()) {
-      setError('Proszę wypełnić wszystkie pola.');
+      setError('Wpisz adres e-mail i hasło.');
       return;
     }
 
     setSubmitting(true);
     try {
       await login(email, password);
-      toast.success('Zalogowano pomyślnie!');
+      toast.success('Zalogowano.');
       navigate('/dashboard');
     } catch (err) {
       const msg =
         err.response?.data?.detail ||
         err.response?.data?.message ||
-        'Wystąpił błąd podczas logowania. Spróbuj ponownie.';
+        'Nie udało się zalogować. Spróbuj ponownie.';
       setError(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setSubmitting(false);
@@ -41,99 +38,49 @@ function Login() {
   };
 
   return (
-    <div className="auth-page">
-      {/* Decorative background elements */}
-      <div className="auth-bg-decoration">
-        <div className="bg-circle bg-circle-1" />
-        <div className="bg-circle bg-circle-2" />
-        <div className="bg-circle bg-circle-3" />
-      </div>
+    <div className="page page-narrow auth">
+      <h1>Zaloguj się</h1>
 
-      <div className="auth-card">
-        <div className="auth-header">
-          <div className="auth-icon-wrapper">
-            <WiDust className="auth-icon" />
-          </div>
-          <h1 className="auth-title">Witaj ponownie</h1>
-          <p className="auth-subtitle">
-            Zaloguj się do systemu prognozowania jakości powietrza
-          </p>
-        </div>
-
+      <form className="stack" onSubmit={handleSubmit} noValidate>
         {error && (
-          <div className="auth-error">
-            <span>{error}</span>
-          </div>
+          <p className="form-error" role="alert">
+            {error}
+          </p>
         )}
 
-        <form className="auth-form" onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="email" className="form-label">
-              Adres e-mail
-            </label>
-            <div className="input-wrapper">
-              <FiMail className="input-icon" />
-              <input
-                id="email"
-                type="email"
-                className="form-input"
-                placeholder="jan.kowalski@email.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={submitting}
-                autoComplete="email"
-                autoFocus
-              />
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="password" className="form-label">
-              Hasło
-            </label>
-            <div className="input-wrapper">
-              <FiLock className="input-icon" />
-              <input
-                id="password"
-                type="password"
-                className="form-input"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={submitting}
-                autoComplete="current-password"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            className="auth-btn"
+        <div className="field">
+          <label htmlFor="email">Adres e-mail</label>
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
             disabled={submitting}
-          >
-            {submitting ? (
-              <span className="btn-loading">
-                <span className="btn-spinner" />
-                Logowanie...
-              </span>
-            ) : (
-              <>
-                <FiLogIn />
-                <span>Zaloguj się</span>
-              </>
-            )}
-          </button>
-        </form>
-
-        <div className="auth-footer">
-          <p>
-            Nie masz konta?{' '}
-            <Link to="/register" className="auth-link">
-              Zarejestruj się
-            </Link>
-          </p>
+            autoComplete="email"
+            autoFocus
+          />
         </div>
-      </div>
+
+        <div className="field">
+          <label htmlFor="password">Hasło</label>
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            disabled={submitting}
+            autoComplete="current-password"
+          />
+        </div>
+
+        <button type="submit" className="btn" disabled={submitting}>
+          {submitting ? 'Logowanie…' : 'Zaloguj się'}
+        </button>
+      </form>
+
+      <p className="auth-alt">
+        Nie masz konta? <Link to="/register">Zarejestruj się</Link>
+      </p>
     </div>
   );
 }

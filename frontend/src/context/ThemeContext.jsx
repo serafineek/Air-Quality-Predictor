@@ -14,6 +14,12 @@ export function ThemeProvider({ children }) {
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
+    // Na czas przełączenia włączamy płynne przejście kolorów w całej aplikacji.
+    const root = document.documentElement;
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      root.classList.add('theme-transition');
+    }
+    window.setTimeout(() => root.classList.remove('theme-transition'), 600);
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   }, []);
 
