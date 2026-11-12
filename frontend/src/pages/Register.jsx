@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { FiUser, FiMail, FiLock, FiUserPlus } from 'react-icons/fi';
-import { WiDust } from 'react-icons/wi';
 import { useAuth } from '../context/AuthContext';
+import { apiError } from '../lib/air';
 import '../styles/Auth.css';
 
 function Register() {
@@ -12,7 +11,7 @@ function Register() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const { register } = useAuth();
+  const { register, login } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -20,7 +19,7 @@ function Register() {
     setError('');
 
     if (!username.trim() || !email.trim() || !password.trim()) {
-      setError('Proszę wypełnić wszystkie pola.');
+      setError('Wypełnij wszystkie pola.');
       return;
     }
 
@@ -32,139 +31,80 @@ function Register() {
     setSubmitting(true);
     try {
       await register(username, email, password);
-      toast.success('Rejestracja zakończona pomyślnie! Możesz się teraz zalogować.');
-      navigate('/login');
+      await login(email, password);
+      toast.success('Konto utworzone. Ustaw miasto i powiadomienia.');
+      navigate('/profile');
     } catch (err) {
-      const detail = err.response?.data?.detail;
-      let msg;
-      if (typeof detail === 'string') {
-        msg = detail;
-      } else if (Array.isArray(detail)) {
-        msg = detail.map((d) => d.msg || d).join('. ');
-      } else {
-        msg =
-          err.response?.data?.message ||
-          'Wystąpił błąd podczas rejestracji. Spróbuj ponownie.';
-      }
-      setError(msg);
+      setError(
+        err.response?.data?.message ||
+          apiError(err, 'Nie udało się utworzyć konta. Spróbuj ponownie.')
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="auth-page">
-      {/* Decorative background elements */}
-      <div className="auth-bg-decoration">
-        <div className="bg-circle bg-circle-1" />
-        <div className="bg-circle bg-circle-2" />
-        <div className="bg-circle bg-circle-3" />
-      </div>
+    <div className="page page-narrow auth">
+      <h1>Utwórz konto</h1>
+      <p className="lede">
+        Konto pozwala zapisać domyślną miejscowość i trzymać wytrenowane modele pod ręką.
+      </p>
 
-      <div className="auth-card">
-        <div className="auth-header">
-          <div className="auth-icon-wrapper">
-            <WiDust className="auth-icon" />
-          </div>
-          <h1 className="auth-title">Utwórz konto</h1>
-          <p className="auth-subtitle">
-            Dołącz do systemu prognozowania jakości powietrza
-          </p>
-        </div>
-
+      <form className="stack" onSubmit={handleSubmit} noValidate>
         {error && (
-          <div className="auth-error">
-            <span>{error}</span>
-          </div>
+          <p className="form-error" role="alert">
+            {error}
+          </p>
         )}
 
-        <form className="auth-form" onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="username" className="form-label">
-              Nazwa użytkownika
-            </label>
-            <div className="input-wrapper">
-              <FiUser className="input-icon" />
-              <input
-                id="username"
-                type="text"
-                className="form-input"
-                placeholder="jan_kowalski"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                disabled={submitting}
-                autoComplete="username"
-                autoFocus
-              />
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="email" className="form-label">
-              Adres e-mail
-            </label>
-            <div className="input-wrapper">
-              <FiMail className="input-icon" />
-              <input
-                id="email"
-                type="email"
-                className="form-input"
-                placeholder="jan.kowalski@email.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={submitting}
-                autoComplete="email"
-              />
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="password" className="form-label">
-              Hasło
-            </label>
-            <div className="input-wrapper">
-              <FiLock className="input-icon" />
-              <input
-                id="password"
-                type="password"
-                className="form-input"
-                placeholder="Min. 6 znaków"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={submitting}
-                autoComplete="new-password"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            className="auth-btn"
+        <div className="field">
+          <label htmlFor="username">Nazwa użytkownika</label>
+          <input
+            id="username"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
             disabled={submitting}
-          >
-            {submitting ? (
-              <span className="btn-loading">
-                <span className="btn-spinner" />
-                Rejestracja...
-              </span>
-            ) : (
-              <>
-                <FiUserPlus />
-                <span>Zarejestruj się</span>
-              </>
-            )}
-          </button>
-        </form>
-
-        <div className="auth-footer">
-          <p>
-            Masz już konto?{' '}
-            <Link to="/login" className="auth-link">
-              Zaloguj się
-            </Link>
-          </p>
+            autoComplete="username"
+            autoFocus
+          />
+          <span className="field-hint">Od 3 do 100 znaków.</span>
         </div>
-      </div>
+
+        <div className="field">
+          <label htmlFor="email">Adres e-mail</label>
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            disabled={submitting}
+            autoComplete="email"
+          />
+        </div>
+
+        <div className="field">
+          <label htmlFor="password">Hasło</label>
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            disabled={submitting}
+            autoComplete="new-password"
+          />
+          <span className="field-hint">Co najmniej 6 znaków.</span>
+        </div>
+
+        <button type="submit" className="btn" disabled={submitting}>
+          {submitting ? 'Tworzenie konta…' : 'Utwórz konto'}
+        </button>
+      </form>
+
+      <p className="auth-alt">
+        Masz już konto? <Link to="/login">Zaloguj się</Link>
+      </p>
     </div>
   );
 }

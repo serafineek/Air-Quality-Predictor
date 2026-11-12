@@ -9,3 +9,6 @@ email-validator==2.1.0
 python-dotenv==1.0.0
 pydantic[email]==2.5.2
 httpx==0.25.2
+numpy==1.26.4
+pandas==2.2.2
+scipy==1.13.1

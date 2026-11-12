@@ -1,0 +1,49 @@
+.air-scale {
+  max-width: 44rem;
+  margin-top: 2rem;
+}
+
+.air-scale-track {
+  position: relative;
+  display: flex;
+  height: 0.65rem;
+  border-radius: 1px;
+}
+
+.air-scale .zone {
+  height: 100%;
+  background: var(--level);
+}
+
+.air-scale-marker {
+  position: absolute;
+  top: -0.5rem;
+  bottom: -0.5rem;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--ink);
+  transition: left 1.1s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.air-scale-ticks {
+  position: relative;
+  height: 1.5rem;
+  margin-top: 0.8rem;
+  font-size: 0.8rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.air-scale-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.air-scale-ticks span:first-child {
+  transform: none;
+}
+
+.air-scale-ticks span:last-child {
+  transform: translateX(-100%);
+}
