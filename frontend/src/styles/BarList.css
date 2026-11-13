@@ -1,0 +1,41 @@
+.bar-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr) 3.8rem;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.45rem 0;
+}
+
+.bar-label {
+  color: var(--ink-2);
+}
+
+.bar-track {
+  height: 0.7rem;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: 1px;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+}
+
+.bar-value {
+  text-align: right;
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .bar-row {
+    grid-template-columns: 6.5rem minmax(0, 1fr) 3.4rem;
+    gap: 0.6rem;
+  }
+}

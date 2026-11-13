@@ -1,0 +1,238 @@
+.poland-map h2 {
+  font-size: 1.15rem;
+}
+
+.poland-map-frame {
+  position: relative;
+  /* Osobny kontekst stacking: panele Leaflet (z-index 400+) nie wychodzą nad pasek nawigacji. */
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 1 / 0.88;
+  margin-top: 0.75rem;
+}
+
+.poland-map-frame .leaflet-container {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  font: inherit;
+}
+
+.poland-map-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.poland-map .region {
+  stroke: var(--bg);
+  cursor: pointer;
+  transition: fill-opacity 0.15s ease, stroke-width 0.15s ease;
+}
+
+.poland-map .region:hover {
+  fill-opacity: 1;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.poland-map .region-good {
+  fill: var(--good);
+}
+
+.poland-map .region-moderate {
+  fill: var(--moderate);
+}
+
+.poland-map .region-hazardous {
+  fill: var(--hazard);
+}
+
+.poland-map .region-none {
+  fill: var(--surface-2);
+  cursor: default;
+}
+
+.poland-map .map-pin {
+  fill: var(--ink);
+  fill-opacity: 1;
+  stroke: var(--bg);
+  stroke-width: 2.5;
+}
+
+.region-tip {
+  padding: 0.4rem 0.6rem;
+  font-family: var(--font-body, inherit);
+  font-size: 0.85rem;
+  line-height: 1.35;
+  color: var(--ink);
+  background: var(--surface-solid);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+}
+
+.region-tip::before {
+  display: none;
+}
+
+.poland-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+
+.poland-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.poland-legend .swatch {
+  width: 0.8rem;
+  height: 0.8rem;
+  background: var(--level, var(--ink));
+  border-radius: 2px;
+}
+
+.poland-legend .swatch-pin {
+  border-radius: 50%;
+}
+
+.map-source {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-3);
+}
+
+/* ===== Miasta wojewódzkie z odczytami ===== */
+.city-marker {
+  background: none;
+  border: 0;
+  overflow: visible;
+}
+
+.cm-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
+  background: var(--surface-solid);
+  border: 2.5px solid var(--level, var(--ink));
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.city-marker.level-good {
+  --level: var(--good);
+}
+.city-marker.level-moderate {
+  --level: var(--moderate);
+}
+.city-marker.level-hazardous {
+  --level: var(--hazard);
+}
+
+.cm-label {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: max-content;
+  padding: 2px 6px 3px;
+  font-family: var(--font-body);
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface-solid) 90%, transparent);
+  border-left: 3px solid var(--level, var(--ink));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  transition: box-shadow 0.15s ease;
+}
+
+.cm-name {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.cm-vals,
+.cm-more {
+  display: flex;
+  gap: 0.55em;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.cm-vals em,
+.cm-more em {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-more {
+  display: none;
+}
+
+.city-marker:hover,
+.city-marker:focus-visible {
+  z-index: 1000 !important;
+}
+
+.city-marker:hover .cm-more,
+.city-marker:focus-visible .cm-more {
+  display: flex;
+}
+
+.city-marker:hover .cm-label,
+.city-marker:focus-visible .cm-label {
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3);
+}
+
+.city-marker.is-active .cm-name::after {
+  content: ' ●';
+  color: var(--red);
+  font-size: 8px;
+  vertical-align: 1px;
+}
+
+.side-right .cm-label {
+  left: 9px;
+  top: -14px;
+}
+.side-left .cm-label {
+  right: 9px;
+  top: -14px;
+  border-left: 0;
+  border-right: 3px solid var(--level, var(--ink));
+  text-align: right;
+  align-items: flex-end;
+}
+.side-top .cm-label {
+  left: 0;
+  bottom: 9px;
+  transform: translateX(-50%);
+  align-items: center;
+  border-left: 0;
+  border-bottom: 3px solid var(--level, var(--ink));
+}
+.side-bottom .cm-label {
+  left: 0;
+  top: 9px;
+  transform: translateX(-50%);
+  align-items: center;
+  border-left: 0;
+  border-top: 3px solid var(--level, var(--ink));
+}
