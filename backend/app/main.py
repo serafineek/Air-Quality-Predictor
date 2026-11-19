@@ -3,16 +3,59 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import engine, Base
 from app.routers import auth, dashboard, user, geo
 
 
+def ensure_columns() -> None:
+    """create_all nie dodaje kolumn do istniejących tabel, więc dodajemy brakujące ręcznie."""
+    wanted = {
+        "users": {
+            "is_admin": "BOOLEAN NOT NULL DEFAULT 0",
+            "notify_enabled": "BOOLEAN NOT NULL DEFAULT 0",
+            "notify_period": "VARCHAR(10) NOT NULL DEFAULT 'evening'",
+            "notify_last_sent": "VARCHAR(20)",
+        },
+    }
+    with engine.begin() as connection:
+        for table, columns in wanted.items():
+            existing = {row[1] for row in connection.execute(text(f"PRAGMA table_info({table})"))}
+            if not existing:
+                continue
+            for name, ddl in columns.items():
+                if name not in existing:
+                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+
+def ensure_admin() -> None:
+    """Make sure the system has an administrator (ADMIN_EMAILS, else the oldest account)."""
+    from app.config import settings
+    from app.database import SessionLocal
+    from app.models.user import User
+
+    db = SessionLocal()
+    try:
+        if settings.admin_emails:
+            for user in db.query(User).filter(User.email.in_(settings.admin_emails)):
+                user.is_admin = True
+        if db.query(User).filter(User.is_admin.is_(True)).first() is None:
+            oldest = db.query(User).order_by(User.id).first()
+            if oldest is not None:
+                oldest.is_admin = True
+        db.commit()
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Create database tables on startup."""
+    """Create database tables and ensure administrator account on startup."""
     Base.metadata.create_all(bind=engine)
+    ensure_columns()
+    ensure_admin()
     yield
 
 

@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models.user import User
 from app.schemas.user import UserCreate, UserLogin, Token, UserResponse
@@ -38,10 +39,13 @@ def register(user_data: UserCreate, db: Session = Depends(get_db)):
         )
 
     # Create user
+    # Pierwsze konto w systemie (oraz adresy z ADMIN_EMAILS) dostają rolę administratora.
+    is_admin = db.query(User).count() == 0 or user_data.email.lower() in settings.admin_emails
     new_user = User(
         email=user_data.email,
         username=user_data.username,
         hashed_password=hash_password(user_data.password),
+        is_admin=is_admin,
     )
     db.add(new_user)
     db.commit()

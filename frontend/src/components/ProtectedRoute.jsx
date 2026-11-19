@@ -3,9 +3,9 @@ import { useAuth } from '../context/AuthContext';
 import LoadingSpinner from './LoadingSpinner';
 
 function ProtectedRoute({ children }) {
-  const { token, loading } = useAuth();
+  const { token, user, loading } = useAuth();
 
-  if (loading) {
+  if (loading || (token && !user)) {
     return <LoadingSpinner />;
   }
 

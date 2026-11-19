@@ -19,6 +19,17 @@ export function AuthProvider({ children }) {
       } catch {
         localStorage.removeItem('user');
       }
+      // Rola mogła się zmienić od ostatniego logowania, więc odświeżamy profil.
+      api
+        .get('/user/profile')
+        .then((res) => {
+          setUser((prev) => {
+            const merged = { ...prev, ...res.data };
+            localStorage.setItem('user', JSON.stringify(merged));
+            return merged;
+          });
+        })
+        .catch(() => {});
     }
     setLoading(false);
   }, []);
