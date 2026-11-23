@@ -1,5 +1,6 @@
 """FastAPI application entry point for the Air Quality Predictor backend."""
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -7,7 +8,9 @@ from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import engine, Base
-from app.routers import auth, dashboard, user, geo
+from app.routers import auth, dashboard, geo, ml, user
+from app.services.retraining import retraining_loop
+from app import models  # noqa: F401  (rejestruje tabele w metadanych)
 
 
 def ensure_columns() -> None:
@@ -19,6 +22,7 @@ def ensure_columns() -> None:
             "notify_period": "VARCHAR(10) NOT NULL DEFAULT 'evening'",
             "notify_last_sent": "VARCHAR(20)",
         },
+        "training_runs": {"details": "JSON"},
     }
     with engine.begin() as connection:
         for table, columns in wanted.items():
@@ -52,11 +56,13 @@ def ensure_admin() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Create database tables and ensure administrator account on startup."""
+    """Create tables, migrate columns and start background retraining."""
     Base.metadata.create_all(bind=engine)
     ensure_columns()
     ensure_admin()
+    retrain_task = asyncio.create_task(retraining_loop())
     yield
+    retrain_task.cancel()
 
 
 app = FastAPI(
@@ -82,6 +88,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(user.router)
 app.include_router(geo.router)
+app.include_router(ml.router)
 app.include_router(dashboard.router)
 
 
