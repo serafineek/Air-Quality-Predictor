@@ -16,6 +16,11 @@ api.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    // Pliki (FormData) wysyłamy jako multipart: przeglądarka sama dopisuje granicę.
+    // Domyślny nagłówek JSON zepsułby to i serwer zgłosiłby "Field required".
+    if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+      config.headers.setContentType(undefined);
+    }
     return config;
   },
   (error) => Promise.reject(error)

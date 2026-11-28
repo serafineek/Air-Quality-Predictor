@@ -1,0 +1,135 @@
+.insight-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) 9rem;
+  align-items: end;
+  gap: 1.25rem;
+  max-width: 62rem;
+  margin-bottom: 2rem;
+}
+
+.insight-place p {
+  margin-top: 0.3rem;
+  font-size: 1.1rem;
+}
+
+.insight-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2.75rem;
+}
+
+.insight-summary {
+  max-width: 72ch;
+  font-size: 1.1rem;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.insight-summary strong {
+  color: var(--ink);
+}
+
+.insight-section h2 {
+  margin-bottom: 0.4rem;
+}
+
+.insight-section > .chart,
+.insight-section > .table-scroll,
+.insight-section > .heat {
+  margin-top: 1rem;
+}
+
+.insight-lede {
+  max-width: 62ch;
+  color: var(--ink-2);
+}
+
+.insight-note {
+  margin-top: 0.8rem;
+  color: var(--ink-2);
+}
+
+.insight-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.5rem;
+}
+
+.year-dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.55rem;
+  border-radius: 50%;
+}
+
+.share-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-list li {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) 8rem;
+  align-items: center;
+  gap: 1rem;
+}
+
+.share-bar {
+  display: flex;
+  height: 1.1rem;
+  background: var(--surface-2);
+}
+
+.share-bar span {
+  background: var(--level);
+  min-width: 0;
+}
+
+.share-note {
+  font-size: 0.88rem;
+  color: var(--ink-3);
+  text-align: right;
+}
+
+@media (max-width: 860px) {
+  .insight-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .insight-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.5rem;
+  }
+  .share-list li {
+    grid-template-columns: 2.6rem minmax(0, 1fr);
+  }
+  .share-note {
+    display: none;
+  }
+}
+
+.csv-form {
+  max-width: 44rem;
+}
+
+.csv-form .field {
+  margin-top: 0.8rem;
+}
+
+.csv-results {
+  margin-top: 2.5rem;
+}
+
+.csv-results .bar-list,
+.csv-results > p {
+  margin-top: 1rem;
+}
+
+.csv-class {
+  font-weight: 700;
+  color: var(--level);
+}

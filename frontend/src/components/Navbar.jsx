@@ -77,6 +77,12 @@ function Navbar() {
 
         <nav className="topnav" aria-label="Główna nawigacja">
           <NavLink to="/dashboard">Stan powietrza</NavLink>
+          {user?.is_admin && (
+              <>
+                <NavLink to="/csv">Pliki CSV</NavLink>
+                <NavLink to="/analysis">Analiza</NavLink>
+              </>
+          )}
         </nav>
 
         <div className="topbar-end">

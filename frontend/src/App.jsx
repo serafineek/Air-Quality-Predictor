@@ -5,9 +5,12 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import Profile from './pages/Profile';
+import Analysis from './pages/Analysis';
+import Csv from './pages/Csv';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
+import AdminRoute from './components/AdminRoute';
 import { useAuth } from './context/AuthContext';
 import { useTheme } from './context/ThemeContext';
 import './App.css';
@@ -53,6 +56,22 @@ function App() {
               <ProtectedRoute>
                 <Profile />
               </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/csv"
+            element={
+              <AdminRoute>
+                <Csv />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/analysis"
+            element={
+              <AdminRoute>
+                <Analysis />
+              </AdminRoute>
             }
           />
           <Route path="*" element={<Navigate to="/" replace />} />
