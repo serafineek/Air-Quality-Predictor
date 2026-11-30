@@ -6,7 +6,9 @@ import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import Profile from './pages/Profile';
 import Analysis from './pages/Analysis';
+import History from './pages/History';
 import Csv from './pages/Csv';
+import Correlations from './pages/Correlations';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -63,6 +65,22 @@ function App() {
             element={
               <AdminRoute>
                 <Csv />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/history"
+            element={
+              <AdminRoute>
+                <History />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/correlations"
+            element={
+              <AdminRoute>
+                <Correlations />
               </AdminRoute>
             }
           />

@@ -79,6 +79,8 @@ function Navbar() {
           <NavLink to="/dashboard">Stan powietrza</NavLink>
           {user?.is_admin && (
               <>
+                <NavLink to="/history">Historia</NavLink>
+                <NavLink to="/correlations">Korelacje</NavLink>
                 <NavLink to="/csv">Pliki CSV</NavLink>
                 <NavLink to="/analysis">Analiza</NavLink>
               </>
