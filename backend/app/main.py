@@ -8,7 +8,8 @@ from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import engine, Base
-from app.routers import auth, dashboard, geo, ml, user
+from app.routers import admin, auth, dashboard, geo, ml, user
+from app.services.notifications import notification_loop
 from app.services.retraining import retraining_loop
 from app import models  # noqa: F401  (rejestruje tabele w metadanych)
 
@@ -56,12 +57,14 @@ def ensure_admin() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Create tables, migrate columns and start background retraining."""
+    """Create tables, migrate columns and start background notification & retraining loops."""
     Base.metadata.create_all(bind=engine)
     ensure_columns()
     ensure_admin()
+    task = asyncio.create_task(notification_loop())
     retrain_task = asyncio.create_task(retraining_loop())
     yield
+    task.cancel()
     retrain_task.cancel()
 
 
@@ -86,6 +89,7 @@ app.add_middleware(
 
 # Register routers
 app.include_router(auth.router)
+app.include_router(admin.router)
 app.include_router(user.router)
 app.include_router(geo.router)
 app.include_router(ml.router)
