@@ -1,15 +1,27 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { FiUser, FiMail, FiCalendar, FiMapPin, FiSave, FiTrash2, FiCheckCircle } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import CitySearch from '../components/CitySearch';
+import CityMap from '../components/CityMap';
+import PasswordForm from '../components/PasswordForm';
+import AdminMail from '../components/AdminMail';
+import Notifications from '../components/Notifications';
 import api from '../api/axios';
+import { formatCoord } from '../lib/air';
 import '../styles/Profile.css';
 
 function Profile() {
   const { user, updateUser } = useAuth();
   const [selectedCity, setSelectedCity] = useState(null);
   const [saving, setSaving] = useState(false);
+  const reverseRequestId = useRef(0);
+  const { hash } = useLocation();
+
+  // Link z menu (/profile#haslo) przewija do formularza zmiany hasła.
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth' });
+  }, [hash]);
 
   useEffect(() => {
     if (user?.city) {
@@ -17,30 +29,58 @@ function Profile() {
         name: user.city,
         latitude: user.city_latitude,
         longitude: user.city_longitude,
+        source: 'saved',
       });
     }
   }, [user]);
 
   const handleCitySelect = (city) => {
-    setSelectedCity(city);
+    reverseRequestId.current += 1; // unieważnia ewentualne trwające zapytanie o nazwę punktu
+    setSelectedCity({ ...city, source: 'search' });
+  };
+
+  // Dokładny punkt wskazany na mapie (klik lub przeciągnięcie znacznika).
+  const handleMapPick = async (rawLat, rawLon) => {
+    const latitude = Number(rawLat.toFixed(5));
+    const longitude = Number(rawLon.toFixed(5));
+    const requestId = ++reverseRequestId.current;
+
+    // Najpierw ustawiamy punkt z nazwą zastępczą, żeby znacznik reagował od razu.
+    setSelectedCity({
+      name: `Punkt ${latitude.toFixed(4)}°, ${longitude.toFixed(4)}°`,
+      latitude,
+      longitude,
+      source: 'map',
+    });
+
+    try {
+      const response = await api.get('/geo/reverse', {
+        params: { lat: latitude, lon: longitude },
+      });
+      if (requestId !== reverseRequestId.current) return; // użytkownik wskazał już inny punkt
+      const placeName = response.data?.name;
+      if (placeName) {
+        setSelectedCity((prev) => (prev ? { ...prev, name: placeName } : prev));
+      }
+    } catch (err) {
+      console.error('Nie udało się ustalić nazwy miejscowości dla punktu:', err);
+    }
   };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      const payload = {
+      const response = await api.put('/user/profile', {
         city: selectedCity?.name || null,
-        city_latitude: selectedCity?.latitude || null,
-        city_longitude: selectedCity?.longitude || null,
-      };
-
-      const response = await api.put('/user/profile', payload);
+        city_latitude: selectedCity?.latitude ?? null,
+        city_longitude: selectedCity?.longitude ?? null,
+      });
       updateUser(response.data);
-      toast.success('Pomyślnie zaktualizowano domyślną miejscowość!');
+      toast.success('Zapisano domyślną miejscowość.');
     } catch (err) {
       console.error(err);
-      toast.error('Nie udało się zapisać zmian w profilu.');
+      toast.error('Nie udało się zapisać zmian.');
     } finally {
       setSaving(false);
     }
@@ -49,12 +89,11 @@ function Profile() {
   const handleClearCity = async () => {
     setSaving(true);
     try {
-      const payload = {
+      const response = await api.put('/user/profile', {
         city: null,
         city_latitude: null,
         city_longitude: null,
-      };
-      const response = await api.put('/user/profile', payload);
+      });
       updateUser(response.data);
       setSelectedCity(null);
       toast.info('Usunięto domyślną miejscowość.');
@@ -66,7 +105,7 @@ function Profile() {
     }
   };
 
-  const formattedDate = user?.created_at
+  const joined = user?.created_at
     ? new Date(user.created_at).toLocaleDateString('pl-PL', {
         year: 'numeric',
         month: 'long',
@@ -75,130 +114,96 @@ function Profile() {
     : 'Brak danych';
 
   return (
-    <div className="profile-page">
-      <div className="profile-container">
-        <div className="profile-header">
-          <h1 className="profile-title">Mój Profil</h1>
-          <p className="profile-subtitle">
-            Zarządzaj swoimi danymi oraz preferowaną miejscowością
-          </p>
-        </div>
+    <div className="page">
+      <div className="page-head">
+        <h1>Profil</h1>
+      </div>
 
-        <div className="profile-grid">
-          {/* Account Details Card */}
-          <div className="profile-card user-info-card">
-            <div className="profile-card-header">
-              <div className="card-icon-box">
-                <FiUser />
-              </div>
-              <h2 className="card-title">Dane Konta</h2>
+      <div className="profile-layout">
+        <section>
+          <h2>Konto</h2>
+          <dl className="ledger profile-ledger">
+            <div className="ledger-row">
+              <dt>Nazwa użytkownika</dt>
+              <dd>{user?.username || '—'}</dd>
+            </div>
+            <div className="ledger-row">
+              <dt>Adres e-mail</dt>
+              <dd>{user?.email || '—'}</dd>
+            </div>
+            <div className="ledger-row">
+              <dt>Rola</dt>
+              <dd>{user?.is_admin ? 'Administrator' : 'Użytkownik'}</dd>
+            </div>
+            <div className="ledger-row">
+              <dt>Data dołączenia</dt>
+              <dd>{joined}</dd>
+            </div>
+          </dl>
+
+          <Notifications />
+          {user?.is_admin && <AdminMail />}
+
+          <h2 id="haslo" className="password-title">
+            Zmiana hasła
+          </h2>
+          <PasswordForm />
+        </section>
+
+        <section className="panel">
+          <h2>Domyślna miejscowość</h2>
+          <form onSubmit={handleSaveProfile} className="stack">
+            <div className="field">
+              <span className="field-label">Wyszukaj miejscowość</span>
+              <CitySearch
+                onSelectCity={handleCitySelect}
+                placeholder={
+                  user?.city ? `Zmień miejscowość (teraz: ${user.city})` : 'Np. Wrocław, Kraków'
+                }
+              />
             </div>
 
-            <div className="profile-details-list">
-              <div className="detail-item">
-                <div className="detail-icon">
-                  <FiUser />
-                </div>
-                <div className="detail-content">
-                  <span className="detail-label">Nazwa użytkownika</span>
-                  <span className="detail-value">{user?.username || '—'}</span>
-                </div>
-              </div>
+            <CityMap
+              name={selectedCity?.name}
+              latitude={selectedCity?.latitude}
+              longitude={selectedCity?.longitude}
+              flyOnChange={selectedCity?.source !== 'map'}
+              onPick={handleMapPick}
+            />
 
-              <div className="detail-item">
-                <div className="detail-icon">
-                  <FiMail />
-                </div>
-                <div className="detail-content">
-                  <span className="detail-label">Adres e-mail</span>
-                  <span className="detail-value">{user?.email || '—'}</span>
-                </div>
-              </div>
-
-              <div className="detail-item">
-                <div className="detail-icon">
-                  <FiCalendar />
-                </div>
-                <div className="detail-content">
-                  <span className="detail-label">Data dołączenia</span>
-                  <span className="detail-value">{formattedDate}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* City / Location Preference Card */}
-          <div className="profile-card location-card">
-            <div className="profile-card-header">
-              <div className="card-icon-box location-icon-box">
-                <FiMapPin />
-              </div>
-              <h2 className="card-title">Twoja Domyślna Miejscowość</h2>
-            </div>
-
-            <p className="location-desc">
-              Ustawienie domyślnego miasta sprawi, że panel główny (Dashboard) natychmiast
-              po zalogowaniu wyświetli aktualną jakość powietrza i prognozy smogu dla Twojej okolicy.
-            </p>
-
-            <form onSubmit={handleSaveProfile} className="location-form">
-              <div className="form-group">
-                <label className="form-label">
-                  Wyszukaj i wybierz swoją miejscowość
-                </label>
-                <CitySearch
-                  onSelectCity={handleCitySelect}
-                  placeholder={user?.city ? `Zmień miejscowość (aktualnie: ${user.city})...` : "Wpisz nazwę miejscowości (np. Wrocław, Kraków)..."}
-                />
-              </div>
-
-              {/* Status of selected city */}
-              {selectedCity ? (
-                <div className="selected-city-badge">
-                  <div className="badge-icon">
-                    <FiCheckCircle />
-                  </div>
-                  <div className="badge-text">
-                    <span className="badge-title">Wybrana miejscowość:</span>
-                    <strong className="badge-city-name">{selectedCity.name}</strong>
-                    {selectedCity.latitude && selectedCity.longitude && (
-                      <span className="badge-coords">
-                        (Szerokość: {Number(selectedCity.latitude).toFixed(3)}°, Długość: {Number(selectedCity.longitude).toFixed(3)}°)
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="no-city-badge">
-                  Nie wybrano jeszcze domyślnej miejscowości. Użyj pola powyżej, aby wyszukać.
-                </div>
-              )}
-
-              <div className="profile-actions">
-                <button
-                  type="submit"
-                  className="btn-save-profile"
-                  disabled={saving || !selectedCity}
-                >
-                  <FiSave />
-                  <span>{saving ? 'Zapisywanie...' : 'Zapisz miejscowość'}</span>
-                </button>
-
-                {user?.city && (
-                  <button
-                    type="button"
-                    className="btn-clear-city"
-                    onClick={handleClearCity}
-                    disabled={saving}
-                  >
-                    <FiTrash2 />
-                    <span>Usuń przypisanie</span>
-                  </button>
+            {selectedCity ? (
+              <p className="selected-line">
+                <strong>{selectedCity.name}</strong>
+                {selectedCity.latitude != null && selectedCity.longitude != null && (
+                  <span className="muted num">
+                    {' '}
+                    {formatCoord(selectedCity.latitude, selectedCity.longitude)}
+                  </span>
                 )}
-              </div>
-            </form>
-          </div>
-        </div>
+              </p>
+            ) : (
+              <p className="muted">
+                Nie wybrano jeszcze miejscowości. Wyszukaj ją powyżej albo kliknij punkt na mapie.
+              </p>
+            )}
+
+            <div className="profile-actions">
+              <button type="submit" className="btn" disabled={saving || !selectedCity}>
+                {saving ? 'Zapisywanie…' : 'Zapisz miejscowość'}
+              </button>
+              {user?.city && (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={handleClearCity}
+                  disabled={saving}
+                >
+                  Usuń domyślną miejscowość
+                </button>
+              )}
+            </div>
+          </form>
+        </section>
       </div>
     </div>
   );
