@@ -1,0 +1,80 @@
+"""Dane historyczne: porównanie lat, korelacje i zestawienia metryk."""
+
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
+
+from app.dependencies import get_admin_user, get_current_user
+from app.models.user import User
+from app.services.analytics import correlation_summary, history_summary
+from app.services.benchmarks import benchmark_payload
+from app.services.forecast_daily import load_daily_bundle
+from app.services.gios_training import TrainingSliceError, load_training_slice, slice_meta_public
+from app.services.openmeteo import MAX_YEARS, attach_cams_column
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/data", tags=["Dane historyczne"])
+
+
+async def _training_frame(lat: float, lon: float, years: int, with_cams: bool = False):
+    try:
+        meta, frame = await run_in_threadpool(load_training_slice, lat, lon, years)
+    except TrainingSliceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if with_cams:
+        frame = await attach_cams_column(frame, meta["latitude"], meta["longitude"])
+    return slice_meta_public(meta), frame
+
+
+@router.get("/history", summary="Porównanie PM2.5 na przestrzeni lat (GIOŚ)")
+async def history(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    years: int = Query(3, ge=1, le=MAX_YEARS),
+):
+    meta, frame = await _training_frame(lat, lon, years, with_cams=False)
+    try:
+        result = await run_in_threadpool(history_summary, frame)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    result["source"] = meta
+    return result
+
+
+@router.get("/correlations", summary="Korelacje PM2.5 (pomiar GIOŚ) z cechami")
+async def correlations(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    years: int = Query(3, ge=1, le=MAX_YEARS),
+    current_user: User = Depends(get_admin_user),
+):
+    meta, frame = await _training_frame(lat, lon, years, with_cams=True)
+    try:
+        return await run_in_threadpool(correlation_summary, frame, meta)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/benchmarks", summary="Metryki modeli z uczciwych eksperymentów offline")
+async def benchmarks(current_user: User = Depends(get_current_user)):
+    return benchmark_payload()
+
+
+@router.get("/daily-model", summary="Metadane wdrożonego modelu dobowego 1–5 dni")
+async def daily_model_meta():
+    bundle = load_daily_bundle()
+    if bundle is None:
+        raise HTTPException(status_code=404, detail="Brak pakietu daily_ensemble.joblib na wolumenie.")
+    meta = bundle.get("meta", {})
+    return {
+        "algorithm": "daily_ensemble",
+        "feature_set": meta.get("feature_set"),
+        "test_2024_accuracy": meta.get("test_2024_accuracy"),
+        "test_2024_balanced_accuracy": meta.get("test_2024_balanced_accuracy"),
+        "test_2024_f1": meta.get("test_2024_f1"),
+        "test_2024_per_h": meta.get("test_2024_per_h"),
+        "cities": meta.get("cities"),
+        "source": "wolumen /app/data/models/daily_ensemble.joblib",
+    }
