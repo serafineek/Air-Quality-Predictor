@@ -32,9 +32,7 @@ function App() {
         <Routes>
           <Route
             path="/"
-            element={
-              token ? <Navigate to="/dashboard" replace /> : <Navigate to="/login" replace />
-            }
+            element={<Navigate to="/dashboard" replace />}
           />
           <Route
             path="/login"
@@ -46,11 +44,7 @@ function App() {
           />
           <Route
             path="/dashboard"
-            element={
-              <ProtectedRoute>
-                <Dashboard />
-              </ProtectedRoute>
-            }
+            element={<Dashboard />}
           />
           <Route
             path="/profile"
