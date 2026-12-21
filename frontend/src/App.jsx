@@ -5,10 +5,12 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import Profile from './pages/Profile';
+import Models from './pages/Models';
 import Analysis from './pages/Analysis';
 import History from './pages/History';
 import Csv from './pages/Csv';
 import Correlations from './pages/Correlations';
+import Statistics from './pages/Statistics';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -79,11 +81,27 @@ function App() {
             }
           />
           <Route
+            path="/models"
+            element={
+              <AdminRoute>
+                <Models />
+              </AdminRoute>
+            }
+          />
+          <Route
             path="/analysis"
             element={
               <AdminRoute>
                 <Analysis />
               </AdminRoute>
+            }
+          />
+          <Route
+            path="/statistics"
+            element={
+              <ProtectedRoute>
+                <Statistics />
+              </ProtectedRoute>
             }
           />
           <Route path="*" element={<Navigate to="/" replace />} />
