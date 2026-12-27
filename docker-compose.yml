@@ -1,19 +1,33 @@
-version: '3.8'
+name: airq-nowy
 
 services:
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: airq-backend
+    container_name: airq2-backend
     ports:
-      - "8000:8000"
+      - "8001:8000"
     volumes:
       - backend-data:/app/data
     environment:
       - SECRET_KEY=${SECRET_KEY:-}
       - DATABASE_URL=sqlite:///./data/air_quality.db
       - ACCESS_TOKEN_EXPIRE_MINUTES=1440
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${SMTP_FROM:-}
+      - SMTP_SECURITY=${SMTP_SECURITY:-starttls}
+      - NOTIFY_TIMEZONE=Europe/Warsaw
+      - RETRAIN_ENABLED=${RETRAIN_ENABLED:-true}
+      - RETRAIN_DAYS=${RETRAIN_DAYS:-7}
+      - ADMIN_EMAILS=${ADMIN_EMAILS:-}
+      - NOTIFY_MORNING_HOUR=${NOTIFY_MORNING_HOUR:-7}
+      - NOTIFY_EVENING_HOUR=${NOTIFY_EVENING_HOUR:-18}
+      - APP_URL=${APP_URL:-http://localhost:6767}
+      - NOTIFY_SEND_ENABLED=${NOTIFY_SEND_ENABLED:-false}
     restart: unless-stopped
     networks:
       - airq-network
@@ -22,9 +36,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: airq-frontend
+    container_name: airq2-frontend
     ports:
-      - "3000:80"
+      - "6767:80"
     depends_on:
       - backend
     restart: unless-stopped

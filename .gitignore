@@ -45,3 +45,6 @@ backend/data/
 # Docker
 docker-compose.override.yml
 
+
+# dane lokalne
+backend/data/
