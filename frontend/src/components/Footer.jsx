@@ -27,14 +27,11 @@ function Footer() {
             <Link to="/dashboard">Stan powietrza</Link>
             {loggedIn ? (
               <>
-                <Link to="/statistics">Statystyki</Link>
+                {!user?.is_admin && <Link to="/statistics">Statystyki</Link>}
                 {user?.is_admin && (
                   <>
-                    <Link to="/history">Historia</Link>
-                    <Link to="/correlations">Korelacje</Link>
+                    <Link to="/history">Dane i historia</Link>
                     <Link to="/models">Modele</Link>
-                    <Link to="/csv">Pliki CSV</Link>
-                    <Link to="/analysis">Analiza</Link>
                   </>
                 )}
                 <Link to="/profile">Profil</Link>

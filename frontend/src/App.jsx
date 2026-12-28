@@ -6,10 +6,7 @@ import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import Profile from './pages/Profile';
 import Models from './pages/Models';
-import Analysis from './pages/Analysis';
 import History from './pages/History';
-import Csv from './pages/Csv';
-import Correlations from './pages/Correlations';
 import Statistics from './pages/Statistics';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
@@ -58,11 +55,7 @@ function App() {
           />
           <Route
             path="/csv"
-            element={
-              <AdminRoute>
-                <Csv />
-              </AdminRoute>
-            }
+            element={<Navigate to="/models?tab=csv" replace />}
           />
           <Route
             path="/history"
@@ -74,11 +67,7 @@ function App() {
           />
           <Route
             path="/correlations"
-            element={
-              <AdminRoute>
-                <Correlations />
-              </AdminRoute>
-            }
+            element={<Navigate to="/history?tab=correlations" replace />}
           />
           <Route
             path="/models"
@@ -90,11 +79,7 @@ function App() {
           />
           <Route
             path="/analysis"
-            element={
-              <AdminRoute>
-                <Analysis />
-              </AdminRoute>
-            }
+            element={<Navigate to="/models?tab=analysis" replace />}
           />
           <Route
             path="/statistics"

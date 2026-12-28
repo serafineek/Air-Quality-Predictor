@@ -14,10 +14,7 @@ import {
   apiError,
   formatApiTime,
   formatCoord,
-  formatDate,
-  formatFixed,
   formatNumber,
-  formatPercent,
 } from '../lib/air';
 import '../styles/Dashboard.css';
 
@@ -30,8 +27,6 @@ function Dashboard() {
   const [airError, setAirError] = useState('');
   const [airLoading, setAirLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
-  const [batch, setBatch] = useState(undefined); // undefined = ładowanie, null = brak modeli
-  const [prediction, setPrediction] = useState(null);
   const [saving, setSaving] = useState(false);
 
   // Dane na żywo dla aktywnej lokalizacji
@@ -57,42 +52,6 @@ function Dashboard() {
     };
   }, [location.latitude, location.longitude, reloadKey]);
 
-  // Ostatnio wytrenowane modele
-  useEffect(() => {
-    if (!user?.is_admin) return undefined; // modele trenuje i podgląda tylko administrator
-    let cancelled = false;
-    api
-      .get('/ml/models')
-      .then((res) => {
-        if (!cancelled) setBatch(res.data);
-      })
-      .catch(() => {
-        if (!cancelled) setBatch(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.is_admin]);
-
-  // Co model sądzi o bieżącej pogodzie
-  useEffect(() => {
-    setPrediction(null);
-    if (!batch || !air) return undefined;
-    const { temperature, humidity, wind_speed: windSpeed, pressure } = air;
-    if ([temperature, humidity, windSpeed, pressure].some((v) => v == null)) return undefined;
-
-    let cancelled = false;
-    api
-      .post('/ml/predict', { temperature, humidity, wind_speed: windSpeed, pressure })
-      .then((res) => {
-        if (!cancelled) setPrediction(res.data);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [batch, air]);
-
   const saveAsDefault = async () => {
     setSaving(true);
     try {
@@ -112,10 +71,6 @@ function Dashboard() {
   };
 
   const level = air?.level;
-  const bestModel = batch?.models.find((m) => m.algorithm === batch.best_algorithm);
-  const predictedProbability = prediction
-    ? prediction.probabilities[prediction.predicted_class]
-    : null;
 
   return (
     <div className="page">
@@ -262,49 +217,6 @@ function Dashboard() {
 
           <ForecastStrip latitude={location.latitude} longitude={location.longitude} />
         </>
-      )}
-
-      {user?.is_admin && batch !== undefined && (
-        <section className="model-strip">
-          <h2>Model prognozy</h2>
-          {batch ? (
-            <>
-              <p>
-                Najlepszy z wytrenowanych modeli to <strong>{bestModel?.label}</strong> (F1{' '}
-                {formatFixed(bestModel?.metrics.f1)}). Uczył się na danych dla{' '}
-                {batch.city || 'wskazanego punktu'} z okresu {formatDate(batch.dataset.period_start)}{' '}
-                do {formatDate(batch.dataset.period_end)}.
-              </p>
-              {prediction && (
-                <p>
-                  Dla bieżącej pogody przewiduje poziom{' '}
-                  <strong>{prediction.predicted_class}</strong> (pewność{' '}
-                  {formatPercent(predictedProbability)}).
-                </p>
-              )}
-              <div className="model-actions">
-                <Link to="/analysis" className="btn">
-                  Analizuj własne dane
-                </Link>
-                <Link to="/models" className="btn btn-quiet">
-                  Porównaj modele
-                </Link>
-              </div>
-            </>
-          ) : (
-            <>
-              <p>
-                Nie masz jeszcze wytrenowanych modeli. Wytrenuj je, żeby porównać algorytmy i
-                klasyfikować własne dane pogodowe.
-              </p>
-              <div className="model-actions">
-                <Link to="/models" className="btn">
-                  Wytrenuj modele
-                </Link>
-              </div>
-            </>
-          )}
-        </section>
       )}
     </div>
   );

@@ -77,15 +77,12 @@ function Navbar() {
 
         <nav className="topnav" aria-label="Główna nawigacja">
           <NavLink to="/dashboard">Stan powietrza</NavLink>
-          {loggedIn && <NavLink to="/statistics">Statystyki</NavLink>}
+          {loggedIn && !user?.is_admin && <NavLink to="/statistics">Statystyki</NavLink>}
           {user?.is_admin && (
-              <>
-                <NavLink to="/history">Historia</NavLink>
-                <NavLink to="/correlations">Korelacje</NavLink>
-                <NavLink to="/models">Modele</NavLink>
-                <NavLink to="/csv">Pliki CSV</NavLink>
-                <NavLink to="/analysis">Analiza</NavLink>
-              </>
+            <>
+              <NavLink to="/history">Dane i historia</NavLink>
+              <NavLink to="/models">Modele</NavLink>
+            </>
           )}
         </nav>
 
