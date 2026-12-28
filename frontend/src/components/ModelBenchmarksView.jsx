@@ -56,6 +56,7 @@ function ModelBenchmarksView() {
           .map((section) => (
             <section className="stats-section" key={section.id}>
               <h2>{section.title}</h2>
+              {section.subtitle && <p className="stats-sub">{section.subtitle}</p>}
               <div className="table-scroll">
                 <table className="data-table stats-table">
                   <thead>

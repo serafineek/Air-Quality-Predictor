@@ -38,7 +38,7 @@ function formatEffect(effect) {
   return `${points > 0 ? '+' : '−'}${Math.abs(points)} p.p.`;
 }
 
-function Analysis() {
+function Analysis({ embedded = false }) {
   const { location } = useActiveLocation();
 
   const [batch, setBatch] = useState(undefined); // undefined = ładowanie, null = brak modeli
@@ -113,23 +113,21 @@ function Analysis() {
   const trained = batch ? batch.models : [];
   const bestLabel = trained.find((m) => m.algorithm === batch?.best_algorithm)?.label;
 
-  return (
-    <div className="page">
-      <div className="page-head">
-        <h1>Analiza</h1>
-        <p>
-          Wpisz dane pogodowe dla jednej chwili, a wytrenowany model oceni, jaki poziom pyłu PM2.5
-          jest wtedy najbardziej prawdopodobny.
-        </p>
-      </div>
+  const content = (
+    <>
+      {!embedded && (
+        <div className="page-head">
+          <h1>Analiza</h1>
+        </div>
+      )}
 
       {batch === undefined && <LoadingSpinner text="Wczytuję modele…" />}
 
       {batch === null && (
         <div className="notice">
-          <p>Żeby klasyfikować dane, najpierw wytrenuj modele.</p>
-          <Link to="/models" className="btn btn-small">
-            Przejdź do modeli
+          <p>Najpierw wytrenuj model w zakładce Trening.</p>
+          <Link to="/models?tab=train" className="btn btn-small">
+            Przejdź do treningu
           </Link>
         </div>
       )}
@@ -272,10 +270,8 @@ function Analysis() {
                   })}
                 </ul>
                 <p className="footnote">
-                  Wartość pokazuje, o ile punktów procentowych dana wartość zwiększa (+) lub
-                  zmniejsza (−) prawdopodobieństwo klasy „{result.predicted_class}” w porównaniu
-                  z typową, medianową wartością z danych uczących. To przybliżone wyjaśnienie
-                  „co by było, gdyby”. Dokładniejsze wartości SHAP są niżej.
+                  Wpływ poszczególnych grup cech na prawdopodobieństwo klasy „{result.predicted_class}”
+                  względem mediany ze zbioru uczącego.
                 </p>
 
                 {result.shap && (
@@ -287,14 +283,16 @@ function Analysis() {
               </>
             ) : (
               <p className="muted analysis-empty">
-                Wpisz cztery wartości i wybierz „Sklasyfikuj”. Wynik pojawi się tutaj.
+                Wpisz dane pogodowe i kliknij „Sklasyfikuj”.
               </p>
             )}
           </section>
         </div>
       )}
-    </div>
+    </>
   );
+
+  return embedded ? content : <div className="page">{content}</div>;
 }
 
 export default Analysis;

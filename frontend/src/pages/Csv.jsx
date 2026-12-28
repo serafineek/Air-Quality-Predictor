@@ -9,7 +9,7 @@ import '../styles/Insights.css';
 
 const PREVIEW_ROWS = 100;
 
-function Csv() {
+function Csv({ embedded = false }) {
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -60,18 +60,16 @@ function Csv() {
       ]
     );
 
-  return (
-    <div className="page csv-page">
-      <div className="page-head">
-        <h1>Pliki CSV</h1>
-        <p>
-          Wgraj plik z wieloma pomiarami pogody, a najlepszy wytrenowany model oceni każdy wiersz.
-          Wyniki pobierzesz jako CSV.
-        </p>
-      </div>
+  const content = (
+    <>
+      {!embedded && (
+        <div className="page-head">
+          <h1>Pliki CSV</h1>
+        </div>
+      )}
 
       <form className="panel csv-form" onSubmit={classify}>
-        <h2>Masowa klasyfikacja</h2>
+        <h2>Masowa klasyfikacja CSV</h2>
         <div className="field">
           <label htmlFor="csv-file">Plik CSV</label>
           <input
@@ -82,10 +80,9 @@ function Csv() {
           />
         </div>
         <p className="footnote">
-          Wymagane kolumny: <code>temperature</code>, <code>humidity</code>, <code>wind_speed</code>,{' '}
-          <code>pressure</code>. Opcjonalnie <code>time</code> (data i godzina),{' '}
-          <code>wind_direction</code>, <code>precipitation</code>, <code>cloud_cover</code>.
-          Separator przecinek lub średnik, ułamki z kropką lub przecinkiem. Do 5000 wierszy.
+          Kolumny: <code>temperature</code>, <code>humidity</code>, <code>wind_speed</code>,{' '}
+          <code>pressure</code> (opcjonalnie <code>time</code>, <code>wind_direction</code>,{' '}
+          <code>precipitation</code>, <code>cloud_cover</code>). Maks. 5000 wierszy.
         </p>
         <div className="train-actions">
           <button type="submit" className="btn" disabled={busy || !file}>
@@ -102,7 +99,7 @@ function Csv() {
         )}
         {noModel && (
           <p className="form-error" role="alert">
-            Najpierw wytrenuj modele w zakładce <Link to="/models">Modele</Link>.
+            Najpierw wytrenuj model w zakładce <Link to="/models?tab=train">Trening</Link>.
           </p>
         )}
       </form>
@@ -168,13 +165,15 @@ function Csv() {
           </div>
           {result.rows.length > PREVIEW_ROWS && (
             <p className="footnote">
-              Pokazano pierwsze {PREVIEW_ROWS} wierszy. Pełne wyniki są w pobranym pliku.
+              Podgląd pierwszych {PREVIEW_ROWS} wierszy — komplet w pobranym pliku.
             </p>
           )}
         </section>
       )}
-    </div>
+    </>
   );
+
+  return embedded ? content : <div className="page csv-page">{content}</div>;
 }
 
 export default Csv;

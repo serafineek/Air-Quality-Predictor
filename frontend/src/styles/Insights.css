@@ -1,3 +1,16 @@
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.page-tabs {
+  margin: 0 0 1.75rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--rule);
+}
+
 .insight-controls {
   display: grid;
   grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) 9rem;

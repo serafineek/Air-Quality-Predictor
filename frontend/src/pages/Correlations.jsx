@@ -15,7 +15,7 @@ function strength(value) {
   return 'pomijalna';
 }
 
-function Correlations() {
+function Correlations({ embedded = false }) {
   const { location, selectLocation } = useActiveLocation();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -42,11 +42,13 @@ function Correlations() {
     };
   }, [location.latitude, location.longitude]);
 
-  return (
-    <div className="page">
-      <div className="page-head">
-        <h1>Korelacje</h1>
-      </div>
+  const content = (
+    <>
+      {!embedded && (
+        <div className="page-head">
+          <h1>Korelacje</h1>
+        </div>
+      )}
 
       <div className="insight-controls">
         <div className="insight-place">
@@ -166,8 +168,10 @@ function Correlations() {
           </section>
         </div>
       )}
-    </div>
+    </>
   );
+
+  return embedded ? content : <div className="page">{content}</div>;
 }
 
 export default Correlations;

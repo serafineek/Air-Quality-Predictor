@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import BarList from '../components/BarList';
 import ModelBenchmarksView from '../components/ModelBenchmarksView';
 import CitySearch from '../components/CitySearch';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { ColumnChart, ConfusionMatrix, Legend, LineChart, RocChart, ShapSummary } from '../components/Charts';
+import Analysis from './Analysis';
+import Csv from './Csv';
 import { downloadCsv } from '../lib/csv';
 import { useActiveLocation } from '../context/LocationContext';
 import api from '../api/axios';
@@ -54,7 +57,21 @@ const LEVEL_COLORS = {
 };
 const MODEL_COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--red)', 'var(--moderate)', 'var(--series-3)', 'var(--good)'];
 
+const MODEL_TABS = [
+  { key: 'benchmarks', label: 'Skuteczność' },
+  { key: 'analysis', label: 'Analiza' },
+  { key: 'csv', label: 'Pliki CSV' },
+  { key: 'train', label: 'Trening' },
+];
+
 function Models() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab');
+  const activeTab = MODEL_TABS.some((t) => t.key === rawTab) ? rawTab : 'benchmarks';
+  const setActiveTab = (next) => {
+    setSearchParams(next === 'benchmarks' ? {} : { tab: next }, { replace: true });
+  };
+
   const { location, selectLocation } = useActiveLocation();
 
   const [batch, setBatch] = useState(undefined); // undefined = ładowanie, null = brak modeli
@@ -98,10 +115,11 @@ function Models() {
   };
 
   useEffect(() => {
+    if (activeTab !== 'train') return undefined;
     loadBatch();
     loadRetrain();
     return () => clearInterval(timer.current);
-  }, []);
+  }, [activeTab]);
 
   const poll = (jobId) => {
     clearInterval(timer.current);
@@ -169,12 +187,29 @@ function Models() {
         <h1>Modele</h1>
       </div>
 
-      <ModelBenchmarksView />
+      <div className="tabs page-tabs" role="tablist" aria-label="Sekcje modeli">
+        {MODEL_TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            className="tab"
+            role="tab"
+            aria-selected={activeTab === t.key}
+            aria-pressed={activeTab === t.key}
+            onClick={() => setActiveTab(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-      <details className="panel csv-lab-details">
-        <summary>Trening na pliku CSV (opcjonalnie)</summary>
+      {activeTab === 'benchmarks' && <ModelBenchmarksView />}
+      {activeTab === 'analysis' && <Analysis embedded />}
+      {activeTab === 'csv' && <Csv embedded />}
 
-      <form className="train-form" onSubmit={handleTrain}>
+      {activeTab === 'train' && (
+        <>
+      <form className="panel train-form" onSubmit={handleTrain}>
         <div className="source-switch" role="group" aria-label="Źródło danych">
           <button type="button" className="tab" aria-pressed={source === 'openmeteo'} onClick={() => setSource('openmeteo')}>
             Dane z Open-Meteo
@@ -196,12 +231,10 @@ function Models() {
               />
             </div>
             <p className="footnote">
-              Kolumny: <code>time</code> (godzinowa data i czas), <code>temperature</code>,{' '}
-              <code>humidity</code>, <code>wind_speed</code>, <code>pressure</code>, <code>pm2_5</code>{' '}
-              oraz opcjonalnie <code>wind_direction</code>, <code>precipitation</code>,{' '}
-              <code>cloud_cover</code>. Jeden wiersz na godzinę, co najmniej 500 wierszy. Separator
-              przecinek lub średnik. Kilka miast w jednym pliku: dodaj kolumny <code>city</code>,{' '}
-              <code>latitude</code> i <code>longitude</code> (potrzebne też do automatycznego douczania).
+              Wymagane: <code>time</code>, <code>temperature</code>, <code>humidity</code>,{' '}
+              <code>wind_speed</code>, <code>pressure</code>, <code>pm2_5</code> (min. 500 wierszy).
+              Dla wielu miast i douczania dodaj: <code>city</code>, <code>latitude</code>,{' '}
+              <code>longitude</code>.
             </p>
           </div>
         )}
@@ -220,12 +253,8 @@ function Models() {
         </div>
 
         <div className="fixed-set">
-          <h2>Modele</h2>
-          <p className="muted">
-            Za każdym razem uczy się ten sam, stały zestaw z parametrami dostrojonymi na
-            pomiarach z GIOŚ: {fixedModels.map((a) => a.label).join(', ')}. Najlepszy z nich
-            wybiera się sam i od razu zaczyna oceniać prognozę.
-          </p>
+          <h2>Zestaw algorytmów</h2>
+          <p className="muted">{fixedModels.map((a) => a.label).join(', ')}.</p>
         </div>
 
         {error && (
@@ -238,9 +267,7 @@ function Models() {
           <button type="submit" className="btn" disabled={training}>
             {training ? 'Trenowanie…' : 'Trenuj modele'}
           </button>
-          {!training && (
-            <span className="muted">Trening trwa od kilku do kilkunastu minut.</span>
-          )}
+          {!training && <span className="muted">Zwykle kilka minut.</span>}
         </div>
 
         {training && (
@@ -257,21 +284,17 @@ function Models() {
 
       {retrain?.has_base && (
         <section className="panel retrain-panel" aria-labelledby="retrain-title">
-          <h2 id="retrain-title">Douczanie</h2>
-          <p className="muted">
-            Aplikacja co kilka godzin zbiera świeże pomiary ze stacji GIOŚ dla miast z Twojego pliku
-            i raz na {retrain.every_days} dni uczy modele od nowa na coraz większym zbiorze.
-          </p>
+          <h2 id="retrain-title">Automatyczne douczanie</h2>
           <dl className="retrain-grid">
             <div><dt>Zbiór uczący</dt><dd className="num">{retrain.base_rows.toLocaleString('pl-PL')} godz. do {retrain.base_until}</dd></div>
             <div><dt>Miasta</dt><dd>{retrain.cities.join(', ') || 'brak współrzędnych w pliku'}</dd></div>
-            <div><dt>Nowe pomiary czekają</dt><dd className="num">{retrain.new_hours} godz.</dd></div>
-            <div><dt>Ostatnie douczanie</dt><dd>{retrain.last_retrain ? new Date(`${retrain.last_retrain}Z`).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : 'jeszcze nie było'}</dd></div>
+            <div><dt>Nowe pomiary</dt><dd className="num">{retrain.new_hours} godz. (co {retrain.every_days} dni)</dd></div>
+            <div><dt>Ostatnie douczanie</dt><dd>{retrain.last_retrain ? new Date(`${retrain.last_retrain}Z`).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : 'brak'}</dd></div>
           </dl>
           {retrain.message && <p className="footnote">{retrain.message}</p>}
           {!retrain.cities.length && (
             <p className="footnote">
-              Douczanie wymaga w pliku kolumn city, latitude i longitude (jak w wszystkie-miasta.csv).
+              Wymagane kolumny w CSV: <code>city</code>, <code>latitude</code>, <code>longitude</code>.
             </p>
           )}
           <button type="button" className="btn btn-quiet" onClick={runRetrain} disabled={retrain.running || training}>
@@ -284,15 +307,12 @@ function Models() {
 
       {batch && ds && (
         <section className="results">
-          <h2 className="results-csv-title">Wyniki ostatniego treningu CSV</h2>
+          <h2 className="results-csv-title">Wyniki ostatniego treningu</h2>
           <p className="results-lede">
-            Dane dla <strong>{batch.city || 'wskazanego punktu'}</strong>, {formatDate(ds.period_start)}
-            {' – '}
+            <strong>{batch.city || 'Wybrany punkt'}</strong> · {formatDate(ds.period_start)} –{' '}
             {formatDate(ds.period_end)} ({formatNumber(ds.years ?? 0, 1)} lat, {ds.n_features ?? 4}{' '}
-            cech). Modele uczyły się na {formatNumber(ds.n_train, 0)} godzinach do{' '}
-            {formatDate(ds.train_end)}, a sprawdzone zostały na {formatNumber(ds.n_test, 0)}{' '}
-            godzinach od {formatDate(ds.test_start)}, czyli na czasie, którego nie widziały. Tak
-            wygląda prawdziwa prognoza: uczymy się na przeszłości, przewidujemy przyszłość.
+            cech). Trening: {formatNumber(ds.n_train, 0)} godz. (do {formatDate(ds.train_end)}),
+            test: {formatNumber(ds.n_test, 0)} godz. (od {formatDate(ds.test_start)}).
           </p>
 
           {best && (
@@ -302,7 +322,7 @@ function Models() {
                 <dd>{best.label}</dd>
               </div>
               <div>
-                <dt>F1 (średnia po klasach)</dt>
+                <dt>F1 (macro)</dt>
                 <dd className="num">{formatFixed(best.metrics.f1, 2)}</dd>
               </div>
               <div>
@@ -310,12 +330,10 @@ function Models() {
                 <dd className="num">{formatFixed(best.metrics.auc, 2)}</dd>
               </div>
               <div>
-                <dt>Trafność, dni 3–10</dt>
+                <dt>Trafność (dni 3–10)</dt>
                 <dd className="num">{formatPercent(best.metrics.accuracy)}</dd>
                 {ds.baseline_accuracy != null && (
-                  <small>
-                    zgadywanie najczęstszej klasy: {formatPercent(ds.baseline_accuracy)}
-                  </small>
+                  <small>baseline: {formatPercent(ds.baseline_accuracy)}</small>
                 )}
               </div>
             </dl>
@@ -323,12 +341,10 @@ function Models() {
 
           {best?.details?.short_term && (
             <p className="muted short-term">
-              Gdy model zna pomiary z poprzednich dni, jak w prognozie na dziś i jutro, trafia
-              lepiej: dziś {formatPercent(best.details.short_term.today.accuracy)} (F1{' '}
-              {formatFixed(best.details.short_term.today.f1, 2)}), jutro{' '}
+              Z pomiarami z poprzednich dni: dziś {formatPercent(best.details.short_term.today.accuracy)}{' '}
+              (F1 {formatFixed(best.details.short_term.today.f1, 2)}), jutro{' '}
               {formatPercent(best.details.short_term.tomorrow.accuracy)} (F1{' '}
-              {formatFixed(best.details.short_term.tomorrow.f1, 2)}). Na dalsze dni takich
-              pomiarów jeszcze nie ma, więc tam liczy się sama pogoda.
+              {formatFixed(best.details.short_term.tomorrow.f1, 2)}).
             </p>
           )}
 
@@ -369,7 +385,7 @@ function Models() {
                       {metric.label}
                     </th>
                   ))}
-                  <th scope="col">F1, walidacja krzyżowa</th>
+                  <th scope="col">F1 (CV)</th>
                   <th scope="col">Czas</th>
                 </tr>
               </thead>
@@ -395,12 +411,7 @@ function Models() {
             </table>
           </div>
           <p className="footnote">
-            Najlepszy model wybieramy po średniej z F1 na teście i F1 z walidacji krzyżowej, więc
-            liczy się też stabilność. Precision, Recall i F1 to średnie po trzech klasach, a AUC to
-            średnia krzywych „jedna klasa kontra reszta”. Samo Accuracy łatwo zawyżyć, bo czystych
-            godzin jest najwięcej, dlatego obok pokazujemy Balanced accuracy i F1. Walidacja
-            krzyżowa jest czasowa (kolejne okna w przód), z tygodniową przerwą między nauką a
-            sprawdzaniem.
+            Wybór modelu po średniej F1 (test + czasowa walidacja krzyżowa z tygodniową przerwą).
           </p>
 
           <p>
@@ -482,11 +493,6 @@ function Models() {
                 <div>
                   <h4>Macierz pomyłek</h4>
                   <ConfusionMatrix matrix={details.confusion} labels={details.per_class.map((c) => c.label)} />
-                  <p className="footnote">
-                    Wiersz to prawdziwa klasa, kolumna to odpowiedź modelu. Zielone pola na
-                    przekątnej są trafieniami; procent liczony w obrębie wiersza (ile z danej
-                    klasy model wykrył).
-                  </p>
                 </div>
                 <div>
                   <h4>Krzywe ROC</h4>
@@ -495,13 +501,10 @@ function Models() {
                     colors={LEVEL_COLORS}
                     ariaLabel="Krzywe ROC dla klas jakości powietrza"
                   />
-                  <p className="footnote">
-                    Im bliżej lewego górnego rogu, tym lepiej. Przekątna to losowe zgadywanie.
-                  </p>
                 </div>
               </div>
 
-              <h4>Wyniki dla każdej klasy</h4>
+              <h4>Wyniki per klasa</h4>
               <div className="table-scroll">
                 <table className="data-table">
                   <thead>
@@ -511,7 +514,7 @@ function Models() {
                       <th scope="col">Recall</th>
                       <th scope="col">F1</th>
                       <th scope="col">AUC</th>
-                      <th scope="col">Godzin w teście</th>
+                      <th scope="col">Próbki</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -531,7 +534,7 @@ function Models() {
 
               <div className="detail-grid">
                 <div>
-                  <h4>Stabilność: F1 w kolejnych oknach</h4>
+                  <h4>F1 w oknach walidacji</h4>
                   <ColumnChart
                     items={details.cv_folds.map((f) => ({
                       label: `okno ${f.fold}`,
@@ -540,12 +543,12 @@ function Models() {
                     }))}
                     yMax={1}
                     valueFormat={(v) => formatNumber(v, 2)}
-                    yLabel="F1 (walidacja krzyżowa w czasie)"
+                    yLabel="F1 (CV)"
                     ariaLabel="F1 w kolejnych oknach walidacji"
                   />
                 </div>
                 <div>
-                  <h4>Trafność w kolejnych miesiącach testu</h4>
+                  <h4>Trafność w miesiącach testu</h4>
                   <LineChart
                     categories={details.monthly.map((m) => m.month.slice(2).replace('-', '/'))}
                     series={[
@@ -556,7 +559,7 @@ function Models() {
                       },
                     ]}
                     yMax={1}
-                    yLabel="trafność w miesiącu (0–1)"
+                    yLabel="trafność (0–1)"
                     ariaLabel="Trafność modelu w kolejnych miesiącach"
                   />
                   <Legend items={[{ label: 'Trafność miesięczna', color: 'var(--red)' }]} />
@@ -565,19 +568,12 @@ function Models() {
 
               {details.shap && (
                 <>
-                  <h4>Wartości SHAP: które cechy i jak wpływają na smog</h4>
+                  <h4>Wartości SHAP</h4>
                   <ShapSummary shap={details.shap} />
-                  <p className="footnote">
-                    SHAP (wartości Shapleya) pokazuje dla każdej godziny, o ile dana cecha
-                    przesunęła prawdopodobieństwo smogu względem średniego przypadku. W
-                    przeciwieństwie do ważności permutacyjnej widać tu też kierunek: np. niska
-                    temperatura (niebieskie punkty) zwiększa szansę na smog, więc leży po prawej
-                    stronie.
-                  </p>
                 </>
               )}
 
-              <h4>Co najmocniej wpływa na wynik</h4>
+              <h4>Ważność cech (permutacyjna)</h4>
               <BarList
                 items={Object.entries(active.feature_importance)
                   .map(([key, value]) => ({
@@ -588,17 +584,12 @@ function Models() {
                   }))
                   .sort((a, b) => b.value - a.value)}
               />
-              <p className="footnote">
-                Ważność liczona metodą permutacji na danych testowych: mieszamy wartości danej
-                grupy cech (np. temperatura razem z jej średnią z doby) i patrzymy, o ile spada
-                F1. Im większy spadek, tym ważniejsza grupa. To pokazuje, na czym model opiera
-                decyzje, a nie w którą stronę dana cecha działa.
-              </p>
             </>
           )}
         </section>
       )}
-      </details>
+        </>
+      )}
     </div>
   );
 }

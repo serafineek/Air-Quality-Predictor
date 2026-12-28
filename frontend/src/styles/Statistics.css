@@ -6,8 +6,14 @@
 }
 
 .stats-section h2 {
-  margin: 0 0 0.75rem;
+  margin: 0 0 0.35rem;
   font-size: 1.05rem;
+}
+
+.stats-sub {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  color: var(--ink-3);
 }
 
 .stats-section .stats-table td:first-child {
