@@ -77,8 +77,8 @@ main() {
   az provider show --namespace Microsoft.App --query "resourceTypes[?resourceType=='managedEnvironments'].locations[]" -o json > "$TMP_APP_LOCS" 2>/dev/null || echo "[]" > "$TMP_APP_LOCS"
   az resource list --query "[?type=='Microsoft.App/managedEnvironments'].location" -o json > "$TMP_EXISTING_LOCS" 2>/dev/null || echo "[]" > "$TMP_EXISTING_LOCS"
 
-  local CANDIDATE_REGIONS_STR
-  CANDIDATE_REGIONS_STR="$(python3 - "$PREFERRED_LOC" "$TMP_POLICY" "$TMP_APP_LOCS" "$TMP_EXISTING_LOCS" <<'PY'
+  local CANDIDATE_REGIONS_STR ACR_REGIONS_STR REGIONS_OUT
+  REGIONS_OUT="$(python3 - "$PREFERRED_LOC" "$TMP_POLICY" "$TMP_APP_LOCS" "$TMP_EXISTING_LOCS" <<'PY'
 import json, re, sys
 
 pref = (sys.argv[1] or "").strip().lower().replace(" ", "")
@@ -98,6 +98,20 @@ app_locs_raw = load_json(sys.argv[3])
 existing_env_locs = [norm(x) for x in load_json(sys.argv[4]) if x]
 
 app_locs = {norm(x) for x in app_locs_raw if x}
+
+# Regiony wspierające `az acr build` (registries/listBuildSourceUploadUrl — belgiumcentral/denmarkeast/austriaeast nie wspierają)
+acr_build_locs = {
+    "westus", "eastus", "southcentralus", "westeurope", "northeurope", "uksouth", "ukwest",
+    "australiaeast", "australiasoutheast", "centralindia", "koreacentral", "francecentral",
+    "southafricanorth", "uaenorth", "eastasia", "japaneast", "japanwest", "southeastasia",
+    "southindia", "brazilsouth", "canadaeast", "canadacentral", "centralus", "eastus2",
+    "northcentralus", "westcentralus", "westus2", "switzerlandnorth", "uaecentral",
+    "switzerlandwest", "germanywestcentral", "brazilsoutheast", "norwayeast", "koreasouth",
+    "westus3", "norwaywest", "swedencentral", "jioindiawest", "jioindiacentral",
+    "australiacentral2", "australiacentral", "qatarcentral", "germanynorth", "polandcentral",
+    "francesouth", "italynorth", "israelcentral", "spaincentral", "mexicocentral",
+    "taiwannorth", "newzealandnorth",
+}
 
 # Zbierz przecięcie wszystkich polityk typu listOfAllowedLocations / allowedLocations
 allowed_sets = []
@@ -138,52 +152,60 @@ eu_order = [
     "centralus",
 ]
 
-ordered = []
-def add(loc):
-    if loc and loc not in ordered:
-        ordered.append(loc)
+def build_list(allowed_filter):
+    out = []
+    def add(loc):
+        if loc and loc not in out:
+            out.append(loc)
+    if pref and (not allowed_filter or pref in allowed_filter):
+        add(pref)
+    if policy_allowed:
+        both = policy_allowed & allowed_filter if allowed_filter else policy_allowed
+        for loc in existing_env_locs:
+            if loc in both:
+                add(loc)
+        for loc in eu_order:
+            if loc in both:
+                add(loc)
+        for loc in sorted(both):
+            add(loc)
+        if not out:
+            for loc in sorted(policy_allowed):
+                add(loc)
+    else:
+        for loc in existing_env_locs:
+            if not allowed_filter or loc in allowed_filter:
+                add(loc)
+        for loc in eu_order:
+            if not allowed_filter or loc in allowed_filter:
+                add(loc)
+    return out
 
-if pref:
-    add(pref)
-
-if policy_allowed:
-    # Najpierw regiony jednocześnie dozwolone polityką ORAZ wspierające Container Apps
-    both = policy_allowed & app_locs if app_locs else policy_allowed
-    # 1. Regiony, w których na tej subskrypcji już stoi działające Container Apps Environment
-    for loc in existing_env_locs:
-        if loc in both:
-            add(loc)
-    # 2. Regiony z preferowanej listy europejskiej
-    for loc in eu_order:
-        if loc in both:
-            add(loc)
-    # 3. Pozostałe regiony z przecięcia (np. USA/Azja w Azure for Students)
-    for loc in sorted(both):
-        add(loc)
-    # 4. Ewentualnie pozostałe z polityki jako ostateczny fallback
-    for loc in sorted(policy_allowed):
-        add(loc)
-else:
-    for loc in existing_env_locs:
-        if not app_locs or loc in app_locs:
-            add(loc)
-    for loc in eu_order:
-        if not app_locs or loc in app_locs:
-            add(loc)
-
-print(" ".join(ordered))
+app_ordered = build_list(app_locs)
+acr_ordered = build_list(acr_build_locs)
+print(" ".join(app_ordered))
+print(" ".join(acr_ordered))
 PY
 )"
   rm -f "$TMP_POLICY" "$TMP_APP_LOCS" "$TMP_EXISTING_LOCS"
 
-  local CANDIDATE_REGIONS=()
+  CANDIDATE_REGIONS_STR="$(printf '%s\n' "$REGIONS_OUT" | sed -n '1p')"
+  ACR_REGIONS_STR="$(printf '%s\n' "$REGIONS_OUT" | sed -n '2p')"
+
+  local CANDIDATE_REGIONS=() ACR_REGIONS=()
   # shellcheck disable=SC2206
   CANDIDATE_REGIONS=($CANDIDATE_REGIONS_STR)
+  # shellcheck disable=SC2206
+  ACR_REGIONS=($ACR_REGIONS_STR)
   if [ "${#CANDIDATE_REGIONS[@]}" -eq 0 ]; then
     CANDIDATE_REGIONS=(belgiumcentral germanywestcentral swedencentral westeurope northeurope polandcentral francecentral eastus)
   fi
+  if [ "${#ACR_REGIONS[@]}" -eq 0 ]; then
+    ACR_REGIONS=(germanywestcentral swedencentral westeurope northeurope francecentral italynorth spaincentral polandcentral eastus)
+  fi
   local DEPLOY_LOC="${CANDIDATE_REGIONS[0]}"
-  echo "  Kandydaci regionów (wg polityki subskrypcji): ${CANDIDATE_REGIONS[*]}"
+  echo "  Kandydaci regionów (App/Storage): ${CANDIDATE_REGIONS[*]}"
+  echo "  Kandydaci regionów (ACR build)  : ${ACR_REGIONS[*]}"
   echo "  Wybrany region główny: $DEPLOY_LOC"
 
   echo "2/7 Grupa zasobów ($RG)..."
@@ -296,9 +318,25 @@ PY
   echo "  Nadawca Azure Email: $ACS_SENDER"
 
   echo "5/7 Rejestr obrazów (ACR) i budowanie obrazu w chmurze (z modelami ML z repo)..."
+  # Jeśli istniejący ACR leży w regionie bez obsługi `az acr build` (np. belgiumcentral), usuń go i utwórz w regionie wspierającym build
+  if az acr show --name "$ACR_NAME" --resource-group "$RG" -o none 2>/dev/null; then
+    local existing_acr_loc
+    existing_acr_loc="$(az acr show --name "$ACR_NAME" --resource-group "$RG" --query location -o tsv | tr '[:upper:]' '[:lower:]' | tr -d ' ')"
+    case " ${ACR_REGIONS[*]} " in
+      *" $existing_acr_loc "*)
+        echo "  Używam istniejącego ACR: $ACR_NAME ($existing_acr_loc)"
+        ;;
+      *)
+        echo "  Istniejący ACR ($existing_acr_loc) nie obsługuje az acr build — przenoszę do regionu z obsługą buildu..."
+        az acr delete --name "$ACR_NAME" --resource-group "$RG" --yes -o none
+        sleep 5
+        ;;
+    esac
+  fi
+
   if ! az acr show --name "$ACR_NAME" --resource-group "$RG" -o none 2>/dev/null; then
     local acr_ok="no" acr_tried="" loc
-    for loc in "$DEPLOY_LOC" "${CANDIDATE_REGIONS[@]}"; do
+    for loc in "${ACR_REGIONS[@]}"; do
       case " $acr_tried " in *" $loc "*) continue ;; esac
       acr_tried="$acr_tried $loc"
       echo "  Tworzę ACR w regionie: $loc ..."
@@ -314,7 +352,7 @@ PY
       fi
     done
     if [ "$acr_ok" != "yes" ]; then
-      echo "BŁĄD: nie udało się utworzyć Azure Container Registry w żadnym dozwolonym regionie." >&2
+      echo "BŁĄD: nie udało się utworzyć Azure Container Registry w żadnym regionie z obsługą buildu (${ACR_REGIONS[*]})." >&2
       exit 1
     fi
   fi
