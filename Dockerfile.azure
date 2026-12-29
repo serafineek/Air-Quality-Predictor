@@ -30,6 +30,9 @@ RUN if ls daily_ensemble.joblib.part* >/dev/null 2>&1; then \
 # Stage 3: Backend FastAPI + statyczny frontend SPA + gotowe modele ML (non-root)
 FROM python:3.11-slim
 
+LABEL org.opencontainers.image.source="https://github.com/serafineek/Air-Quality-Predictor"
+LABEL org.opencontainers.image.description="AirQ - prognozowanie jakosci powietrza i smogu"
+
 ARG MODELS_URL=""
 WORKDIR /app
 

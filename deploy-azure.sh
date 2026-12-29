@@ -1,47 +1,71 @@
 #!/usr/bin/env bash
 # Jedno-komendowe wdrożenie AirQ na Microsoft Azure (Azure Cloud Shell / Linux / macOS)
-# Stawia wszystko automatycznie: Container App (HTTPS) + oba modele ML z repo + Azure Files (SQLite) + Azure Email (ACS).
+# Działa również na Azure for Students (automatyczny wybór dozwolonych regionów + gotowy obraz z GHCR bez ACR Tasks).
+# Stawia: Container App (HTTPS) + oba modele ML + Azure Files (SQLite) + Azure Email (ACS).
 #
-# Wklej w Azure Cloud Shell (Bash) — zero ręcznych kroków:
+# Wklej w Azure Cloud Shell (Bash):
 #   curl -fsSL https://raw.githubusercontent.com/serafineek/Air-Quality-Predictor/main/deploy-azure.sh | bash
 #
-# Opcjonalne zmienne (przed `bash`, np. `... | LOCATION="belgiumcentral" bash`):
+# Opcjonalne zmienne:
 #   RG="airq-rg"               - nazwa grupy zasobów
 #   APP_NAME="airq"            - nazwa Container App
 #   LOCATION=""                - konkretny region (puste = automatyczny wybór z dozwolonych regionów subskrypcji)
+#   IMAGE_REF=""               - własny obraz Docker (domyślnie ghcr.io/serafineek/air-quality-predictor:latest)
 #   ADMIN_EMAILS=""            - e-mail(e) admina (pierwsze konto w pustej bazie i tak dostaje admina automatycznie)
 #   CUSTOM_DOMAIN=""           - np. airq.tenmc.pl (jeśli podepniesz własną subdomenę)
 
 set -euo pipefail
 
+ghcr_image_public() {
+  local repo="$1" tag="$2"
+  python3 - "$repo" "$tag" <<'PY'
+import json, sys, urllib.request, urllib.error
+
+repo, tag = sys.argv[1], sys.argv[2]
+try:
+    tok_url = f"https://ghcr.io/token?scope=repository:{repo}:pull&service=ghcr.io"
+    with urllib.request.urlopen(tok_url, timeout=10) as r:
+        token = json.loads(r.read().decode()).get("token", "")
+    if not token:
+        sys.exit(1)
+    req = urllib.request.Request(
+        f"https://ghcr.io/v2/{repo}/manifests/{tag}",
+        method="HEAD",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": (
+                "application/vnd.docker.distribution.manifest.v2+json, "
+                "application/vnd.oci.image.manifest.v1+json, "
+                "application/vnd.oci.image.index.v1+json"
+            ),
+        },
+    )
+    with urllib.request.urlopen(req, timeout=10) as r:
+        sys.exit(0 if r.status == 200 else 1)
+except Exception:
+    sys.exit(1)
+PY
+}
+
 main() {
   local REPO_URL="${REPO_URL:-https://github.com/serafineek/Air-Quality-Predictor.git}"
   local REPO_BRANCH="${REPO_BRANCH:-main}"
   local REPO_DIR="${REPO_DIR:-$HOME/Air-Quality-Predictor}"
+  local GHCR_REPO="${GHCR_REPO:-serafineek/air-quality-predictor}"
+  local GHCR_TAG="${GHCR_TAG:-latest}"
   local RG="${RG:-airq-rg}"
   local APP_NAME="${APP_NAME:-airq}"
   local PREFERRED_LOC="${LOCATION:-}"
   local ADMIN_EMAILS="${ADMIN_EMAILS:-}"
   local CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
-
-  # Autostart z dowolnego katalogu (np. uruchomienie przez `curl ... | bash` w czystym Azure Cloud Shell)
-  if [ ! -f "./Dockerfile.azure" ] || [ ! -f "./backend/bundled_models/SHA256SUMS" ]; then
-    echo "0/7 Pobieranie kodu AirQ i wbudowanych modeli ML z GitHuba..."
-    if [ -d "$REPO_DIR/.git" ]; then
-      git -C "$REPO_DIR" fetch --depth 1 origin "$REPO_BRANCH"
-      git -C "$REPO_DIR" checkout -B "$REPO_BRANCH" "origin/$REPO_BRANCH"
-    else
-      git clone --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$REPO_DIR"
-    fi
-    cd "$REPO_DIR"
-  fi
+  local CUSTOM_IMAGE="${IMAGE_REF:-}"
 
   if ! az account show -o none 2>/dev/null; then
     echo "BŁĄD: Nie jesteś zalogowany w Azure CLI. Uruchom skrypt w Azure Cloud Shell albo wykonaj najpierw: az login" >&2
     exit 1
   fi
 
-  # Deterministyczny sufiks na bazie ID subskrypcji (unikalne nazwy ACR / Storage, bezpieczny re-deploy)
+  # Deterministyczny sufiks na bazie ID subskrypcji (unikalne nazwy Storage / ACS, bezpieczny re-deploy)
   local SUB_ID SUFFIX ACR_NAME STG_NAME SHARE_NAME ACS_NAME ECS_NAME
   SUB_ID="$(az account show --query id -o tsv)"
   SUFFIX="$(printf '%s' "$SUB_ID-$RG" | sha256sum | cut -c1-8)"
@@ -52,7 +76,7 @@ main() {
   ECS_NAME="airq-email-${SUFFIX}"
 
   echo "=== AirQ -> Microsoft Azure (subskrypcja: $SUB_ID) ==="
-  echo "Grupa: $RG | Aplikacja: $APP_NAME | ACR: $ACR_NAME | Storage: $STG_NAME"
+  echo "Grupa: $RG | Aplikacja: $APP_NAME | Storage: $STG_NAME"
   echo ""
 
   echo "1/7 Rejestracja dostawców, rozszerzeń i wykrywanie dozwolonych regionów subskrypcji..."
@@ -60,7 +84,7 @@ main() {
   az extension add --name containerapp --upgrade -o none 2>/dev/null || true
   az extension add --name communication --upgrade -o none 2>/dev/null || true
   local ns state
-  for ns in Microsoft.App Microsoft.ContainerRegistry Microsoft.Storage Microsoft.Communication; do
+  for ns in Microsoft.App Microsoft.Storage Microsoft.Communication; do
     state="$(az provider show --namespace "$ns" --query registrationState -o tsv 2>/dev/null || echo NotRegistered)"
     if [ "$state" != "Registered" ]; then
       echo "  Rejestruję dostawcę $ns (jednorazowo)..."
@@ -68,7 +92,7 @@ main() {
     fi
   done
 
-  # Automatyczne wykrycie dozwolonych regionów (kluczowe dla Azure for Students z polityką Allowed Locations!)
+  # Automatyczne wykrycie dozwolonych regionów (kluczowe dla Azure for Students z polityką Allowed Locations)
   local TMP_POLICY TMP_APP_LOCS TMP_EXISTING_LOCS
   TMP_POLICY="$(mktemp /tmp/airq-pol.XXXXXX.json)"
   TMP_APP_LOCS="$(mktemp /tmp/airq-applocs.XXXXXX.json)"
@@ -96,10 +120,8 @@ def load_json(path):
 policies = load_json(sys.argv[2])
 app_locs_raw = load_json(sys.argv[3])
 existing_env_locs = [norm(x) for x in load_json(sys.argv[4]) if x]
-
 app_locs = {norm(x) for x in app_locs_raw if x}
 
-# Regiony wspierające `az acr build` (registries/listBuildSourceUploadUrl — belgiumcentral/denmarkeast/austriaeast nie wspierają)
 acr_build_locs = {
     "westus", "eastus", "southcentralus", "westeurope", "northeurope", "uksouth", "ukwest",
     "australiaeast", "australiasoutheast", "centralindia", "koreacentral", "francecentral",
@@ -113,7 +135,6 @@ acr_build_locs = {
     "taiwannorth", "newzealandnorth",
 }
 
-# Zbierz przecięcie wszystkich polityk typu listOfAllowedLocations / allowedLocations
 allowed_sets = []
 for pol in policies if isinstance(policies, list) else []:
     params = pol.get("parameters") or {}
@@ -129,27 +150,11 @@ policy_allowed = set.intersection(*allowed_sets) if allowed_sets else set()
 if not policy_allowed and allowed_sets:
     policy_allowed = set.union(*allowed_sets)
 
-# Preferowana kolejność (Europa najbliżej Polski, potem reszta Europy i USA)
 eu_order = [
-    "polandcentral",
-    "germanywestcentral",
-    "belgiumcentral",
-    "swedencentral",
-    "westeurope",
-    "northeurope",
-    "francecentral",
-    "austriaeast",
-    "switzerlandnorth",
-    "italynorth",
-    "spaincentral",
-    "norwayeast",
-    "uksouth",
-    "ukwest",
-    "germanynorth",
-    "eastus",
-    "eastus2",
-    "westus2",
-    "centralus",
+    "polandcentral", "germanywestcentral", "belgiumcentral", "swedencentral",
+    "westeurope", "northeurope", "francecentral", "austriaeast", "switzerlandnorth",
+    "italynorth", "spaincentral", "norwayeast", "uksouth", "ukwest", "germanynorth",
+    "eastus", "eastus2", "westus2", "centralus",
 ]
 
 def build_list(allowed_filter):
@@ -181,10 +186,8 @@ def build_list(allowed_filter):
                 add(loc)
     return out
 
-app_ordered = build_list(app_locs)
-acr_ordered = build_list(acr_build_locs)
-print(" ".join(app_ordered))
-print(" ".join(acr_ordered))
+print(" ".join(build_list(app_locs)))
+print(" ".join(build_list(acr_build_locs)))
 PY
 )"
   rm -f "$TMP_POLICY" "$TMP_APP_LOCS" "$TMP_EXISTING_LOCS"
@@ -205,7 +208,6 @@ PY
   fi
   local DEPLOY_LOC="${CANDIDATE_REGIONS[0]}"
   echo "  Kandydaci regionów (App/Storage): ${CANDIDATE_REGIONS[*]}"
-  echo "  Kandydaci regionów (ACR build)  : ${ACR_REGIONS[*]}"
   echo "  Wybrany region główny: $DEPLOY_LOC"
 
   echo "2/7 Grupa zasobów ($RG)..."
@@ -317,57 +319,101 @@ PY
   ACS_CONN="$(az communication list-key --name "$ACS_NAME" --resource-group "$RG" --query primaryConnectionString -o tsv)"
   echo "  Nadawca Azure Email: $ACS_SENDER"
 
-  echo "5/7 Rejestr obrazów (ACR) i budowanie obrazu w chmurze (z modelami ML z repo)..."
-  # Jeśli istniejący ACR leży w regionie bez obsługi `az acr build` (np. belgiumcentral), usuń go i utwórz w regionie wspierającym build
-  if az acr show --name "$ACR_NAME" --resource-group "$RG" -o none 2>/dev/null; then
-    local existing_acr_loc
-    existing_acr_loc="$(az acr show --name "$ACR_NAME" --resource-group "$RG" --query location -o tsv | tr '[:upper:]' '[:lower:]' | tr -d ' ')"
-    case " ${ACR_REGIONS[*]} " in
-      *" $existing_acr_loc "*)
-        echo "  Używam istniejącego ACR: $ACR_NAME ($existing_acr_loc)"
-        ;;
-      *)
-        echo "  Istniejący ACR ($existing_acr_loc) nie obsługuje az acr build — przenoszę do regionu z obsługą buildu..."
-        az acr delete --name "$ACR_NAME" --resource-group "$RG" --yes -o none
-        sleep 5
-        ;;
-    esac
-  fi
-
-  if ! az acr show --name "$ACR_NAME" --resource-group "$RG" -o none 2>/dev/null; then
-    local acr_ok="no" acr_tried="" loc
-    for loc in "${ACR_REGIONS[@]}"; do
-      case " $acr_tried " in *" $loc "*) continue ;; esac
-      acr_tried="$acr_tried $loc"
-      echo "  Tworzę ACR w regionie: $loc ..."
-      if az acr create \
-        --resource-group "$RG" \
-        --name "$ACR_NAME" \
-        --location "$loc" \
-        --sku Basic \
-        --admin-enabled true \
-        -o none; then
-        acr_ok="yes"
-        break
+  echo "5/7 Obraz aplikacji AirQ (frontend + backend + oba modele ML)..."
+  local IMAGE_REF="" REGISTRY_ARGS=()
+  if [ -n "$CUSTOM_IMAGE" ]; then
+    IMAGE_REF="$CUSTOM_IMAGE"
+    echo "  Używam wskazanego obrazu: $IMAGE_REF"
+  elif ghcr_image_public "$GHCR_REPO" "$GHCR_TAG"; then
+    IMAGE_REF="ghcr.io/${GHCR_REPO}:${GHCR_TAG}"
+    echo "  Używam gotowego publicznego obrazu z GitHub Container Registry: $IMAGE_REF"
+    echo "  (Nie wymaga płatnego ACR ani ACR Tasks — oszczędza kredyty Azure!)"
+    # Posprzątaj ewentualny pusty ACR z poprzedniej próby, żeby nie pobierał opłat
+    if az acr show --name "$ACR_NAME" --resource-group "$RG" -o none 2>/dev/null; then
+      local acr_repos
+      acr_repos="$(az acr repository list --name "$ACR_NAME" -o tsv 2>/dev/null || true)"
+      if [ -z "$acr_repos" ]; then
+        echo "  Usuwam pusty rejestr ACR ($ACR_NAME), żeby nie naliczał kosztów..."
+        az acr delete --name "$ACR_NAME" --resource-group "$RG" --yes -o none 2>/dev/null || true
       fi
-    done
-    if [ "$acr_ok" != "yes" ]; then
-      echo "BŁĄD: nie udało się utworzyć Azure Container Registry w żadnym regionie z obsługą buildu (${ACR_REGIONS[*]})." >&2
-      exit 1
     fi
+  else
+    # Fallback: sprawdź, czy obraz jest już wypchnięty do ACR albo zbuduj przez az acr build (na subskrypcjach z ACR Tasks)
+    local has_acr_image="no"
+    if az acr show --name "$ACR_NAME" --resource-group "$RG" -o none 2>/dev/null; then
+      if az acr repository show-tags --name "$ACR_NAME" --repository airq --query "[?@=='latest']" -o tsv 2>/dev/null | grep -qx "latest"; then
+        has_acr_image="yes"
+      fi
+    fi
+
+    if [ "$has_acr_image" != "yes" ]; then
+      local state_acr
+      state_acr="$(az provider show --namespace Microsoft.ContainerRegistry --query registrationState -o tsv 2>/dev/null || echo NotRegistered)"
+      if [ "$state_acr" != "Registered" ]; then
+        az provider register --namespace Microsoft.ContainerRegistry --wait -o none 2>/dev/null || true
+      fi
+
+      if az acr show --name "$ACR_NAME" --resource-group "$RG" -o none 2>/dev/null; then
+        local existing_acr_loc
+        existing_acr_loc="$(az acr show --name "$ACR_NAME" --resource-group "$RG" --query location -o tsv | tr '[:upper:]' '[:lower:]' | tr -d ' ')"
+        case " ${ACR_REGIONS[*]} " in
+          *" $existing_acr_loc "*) ;;
+          *)
+            az acr delete --name "$ACR_NAME" --resource-group "$RG" --yes -o none
+            sleep 5
+            ;;
+        esac
+      fi
+
+      if ! az acr show --name "$ACR_NAME" --resource-group "$RG" -o none 2>/dev/null; then
+        local acr_ok="no" acr_tried="" loc
+        for loc in "${ACR_REGIONS[@]}"; do
+          case " $acr_tried " in *" $loc "*) continue ;; esac
+          acr_tried="$acr_tried $loc"
+          if az acr create --resource-group "$RG" --name "$ACR_NAME" --location "$loc" --sku Basic --admin-enabled true -o none; then
+            acr_ok="yes"
+            break
+          fi
+        done
+        if [ "$acr_ok" != "yes" ]; then
+          echo "BŁĄD: nie udało się utworzyć ACR i obraz ghcr.io/${GHCR_REPO}:${GHCR_TAG} nie jest jeszcze publiczny." >&2
+          exit 1
+        fi
+      fi
+
+      if [ ! -f "./Dockerfile.azure" ] || [ ! -f "./backend/bundled_models/SHA256SUMS" ]; then
+        echo "  Pobieram repozytorium do lokalnego buildu ACR..."
+        if [ -d "$REPO_DIR/.git" ]; then
+          git -C "$REPO_DIR" fetch --depth 1 origin "$REPO_BRANCH"
+          git -C "$REPO_DIR" checkout -B "$REPO_BRANCH" "origin/$REPO_BRANCH"
+        else
+          git clone --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$REPO_DIR"
+        fi
+        cd "$REPO_DIR"
+      fi
+
+      echo "  Próbuję zbudować obraz przez az acr build..."
+      if ! az acr build --registry "$ACR_NAME" --image "airq:latest" --file Dockerfile.azure .; then
+        echo "" >&2
+        echo "============================================================================" >&2
+        echo "Twoja subskrypcja Azure blokuje 'az acr build' (TasksOperationsNotAllowed)." >&2
+        echo "Najprostsze obejście (darmowe i bez ACR):" >&2
+        echo "  1. Otwórz: https://github.com/users/serafineek/packages/container/air-quality-predictor/settings" >&2
+        echo "  2. Kliknij 'Change visibility' -> 'Public' (raz na zawsze)." >&2
+        echo "  3. Wklej ponownie tę samą komendę w Azure Cloud Shell." >&2
+        echo "============================================================================" >&2
+        exit 1
+      fi
+    fi
+
+    local ACR_SERVER ACR_USER ACR_PASS
+    ACR_SERVER="$(az acr show --name "$ACR_NAME" --resource-group "$RG" --query loginServer -o tsv)"
+    ACR_USER="$(az acr credential show --name "$ACR_NAME" --resource-group "$RG" --query username -o tsv)"
+    ACR_PASS="$(az acr credential show --name "$ACR_NAME" --resource-group "$RG" --query 'passwords[0].value' -o tsv)"
+    IMAGE_REF="${ACR_SERVER}/airq:latest"
+    REGISTRY_ARGS=(--registry-server "$ACR_SERVER" --registry-username "$ACR_USER" --registry-password "$ACR_PASS")
+    echo "  Używam obrazu z ACR: $IMAGE_REF"
   fi
-
-  local ACR_SERVER ACR_USER ACR_PASS
-  ACR_SERVER="$(az acr show --name "$ACR_NAME" --resource-group "$RG" --query loginServer -o tsv)"
-  ACR_USER="$(az acr credential show --name "$ACR_NAME" --resource-group "$RG" --query username -o tsv)"
-  ACR_PASS="$(az acr credential show --name "$ACR_NAME" --resource-group "$RG" --query 'passwords[0].value' -o tsv)"
-
-  echo "  Modele ML (dobowy 1-5 dni + nowcast +1/+3/+6h) zostaną złożone i zweryfikowane (SHA-256) w chmurze."
-  az acr build \
-    --registry "$ACR_NAME" \
-    --image "airq:latest" \
-    --file Dockerfile.azure \
-    .
 
   echo "6/7 Środowisko Container Apps (--logs-destination none) i podpięcie Azure Files..."
   local ENV_LOC="" ENV_NAME="" EXISTING_ENV loc cand
@@ -414,7 +460,6 @@ PY
     -o none
 
   echo "7/7 Uruchomienie Container App ($APP_NAME) i podpięcie trwałego /app/data..."
-  local IMAGE_REF="${ACR_SERVER}/airq:latest"
   local SECRET_KEY="${SECRET_KEY:-$(openssl rand -hex 32)}"
 
   local ENV_VARS=(
@@ -435,9 +480,7 @@ PY
       --resource-group "$RG" \
       --environment "$ENV_NAME" \
       --image "$IMAGE_REF" \
-      --registry-server "$ACR_SERVER" \
-      --registry-username "$ACR_USER" \
-      --registry-password "$ACR_PASS" \
+      ${REGISTRY_ARGS[@]+"${REGISTRY_ARGS[@]}"} \
       --target-port 8080 \
       --ingress external \
       --cpu 1.0 --memory 2.0Gi \
@@ -529,7 +572,7 @@ PY
   VERIFY_ID="$(az containerapp show --name "$APP_NAME" --resource-group "$RG" --query properties.customDomainVerificationId -o tsv)"
 
   echo "  Czekam na start kontenera (https://${FQDN}/healthz)..."
-  for i in $(seq 1 18); do
+  for i in $(seq 1 24); do
     if curl -fsS --max-time 5 "https://${FQDN}/healthz" >/dev/null 2>&1; then
       HEALTH_OK="OK (HTTP 200)"
       break
@@ -542,6 +585,7 @@ PY
   echo "GOTOWE! AirQ działa na Microsoft Azure:"
   echo "  Adres HTTPS : https://${FQDN}"
   echo "  Healthcheck : ${HEALTH_OK}"
+  echo "  Obraz       : ${IMAGE_REF}"
   echo "  Region      : ${ENV_LOC}"
   echo "  Modele ML   : wbudowane (dobowy 1-5 dni + nowcast +1/+3/+6h)"
   echo "  Nadawca mail: ${ACS_SENDER} (Azure Communication Services)"
