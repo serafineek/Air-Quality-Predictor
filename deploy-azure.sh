@@ -448,7 +448,8 @@ PY
     exit 1
   fi
 
-  az containerapp env storage set \
+  local MOUNT_AZURE_FILES="no"
+  if az containerapp env storage set \
     --name "$ENV_NAME" \
     --resource-group "$RG" \
     --storage-name "airqdata" \
@@ -457,14 +458,23 @@ PY
     --azure-file-account-key "$STG_KEY" \
     --azure-file-share-name "$SHARE_NAME" \
     --access-mode ReadWrite \
-    -o none
+    -o none 2>/dev/null; then
+    MOUNT_AZURE_FILES="yes"
+    echo "  Podpięto trwały magazyn Azure Files ($SHARE_NAME)."
+  else
+    echo "  Środowisko '$ENV_NAME' działa w trybie Express (bez montażu Azure Files) — używam szybkiego lokalnego SQLite w kontenerze (min-replicas=1)."
+  fi
 
-  echo "7/7 Uruchomienie Container App ($APP_NAME) i podpięcie trwałego /app/data..."
+  echo "7/7 Uruchomienie Container App ($APP_NAME)..."
   local SECRET_KEY="${SECRET_KEY:-$(openssl rand -hex 32)}"
+  local JOURNAL_MODE="WAL"
+  if [ "$MOUNT_AZURE_FILES" = "yes" ]; then
+    JOURNAL_MODE="DELETE"
+  fi
 
   local ENV_VARS=(
     "ENV=production"
-    "SQLITE_JOURNAL_MODE=DELETE"
+    "SQLITE_JOURNAL_MODE=$JOURNAL_MODE"
     "ACS_CONNECTION_STRING=secretref:acs-conn"
     "ACS_SENDER=$ACS_SENDER"
     "NOTIFY_SEND_ENABLED=true"
@@ -524,15 +534,16 @@ PY
       "CORS_ORIGINS=$CORS_LIST" \
     -o none
 
-  # Podpięcie wolumenu Azure Files (/app/data) z uid/gid=10001 (appuser) i nobrl pod SQLite.
-  # Wysyłamy WYŁĄCZNIE properties.template, dzięki czemu sekrety, rejestr i domeny zostają nienaruszone.
-  local TMP_JSON TMP_YAML
-  TMP_JSON="$(mktemp /tmp/airq-app.XXXXXX.json)"
-  TMP_YAML="$(mktemp /tmp/airq-app.XXXXXX.yaml)"
-  trap "rm -f '$TMP_JSON' '$TMP_YAML'" EXIT
+  if [ "$MOUNT_AZURE_FILES" = "yes" ]; then
+    # Podpięcie wolumenu Azure Files (/app/data) z uid/gid=10001 (appuser) i nobrl pod SQLite.
+    # Wysyłamy WYŁĄCZNIE properties.template, dzięki czemu sekrety, rejestr i domeny zostają nienaruszone.
+    local TMP_JSON TMP_YAML
+    TMP_JSON="$(mktemp /tmp/airq-app.XXXXXX.json)"
+    TMP_YAML="$(mktemp /tmp/airq-app.XXXXXX.yaml)"
+    trap "rm -f '$TMP_JSON' '$TMP_YAML'" EXIT
 
-  az containerapp show --name "$APP_NAME" --resource-group "$RG" -o json > "$TMP_JSON"
-  python3 - "$TMP_JSON" "$TMP_YAML" <<'PY'
+    az containerapp show --name "$APP_NAME" --resource-group "$RG" -o json > "$TMP_JSON"
+    python3 - "$TMP_JSON" "$TMP_YAML" <<'PY'
 import json, sys
 
 with open(sys.argv[1], "r", encoding="utf-8") as f:
@@ -565,11 +576,17 @@ with open(sys.argv[2], "w", encoding="utf-8") as f:
         json.dump(patch, f, indent=2)
 PY
 
-  az containerapp update --name "$APP_NAME" --resource-group "$RG" --yaml "$TMP_YAML" -o none
-  rm -f "$TMP_JSON" "$TMP_YAML"
+    az containerapp update --name "$APP_NAME" --resource-group "$RG" --yaml "$TMP_YAML" -o none
+    rm -f "$TMP_JSON" "$TMP_YAML"
+  fi
 
-  local VERIFY_ID HEALTH_OK="nie (sprawdź za chwilę)" i
-  VERIFY_ID="$(az containerapp show --name "$APP_NAME" --resource-group "$RG" --query properties.customDomainVerificationId -o tsv)"
+  local VERIFY_ID HEALTH_OK="nie (sprawdź za chwilę)" DATA_INFO i
+  VERIFY_ID="$(az containerapp show --name "$APP_NAME" --resource-group "$RG" --query properties.customDomainVerificationId -o tsv 2>/dev/null || true)"
+  if [ "$MOUNT_AZURE_FILES" = "yes" ]; then
+    DATA_INFO="Azure Files '${SHARE_NAME}' -> /app/data"
+  else
+    DATA_INFO="Lokalny SQLite w kontenerze (tryb Express, min-replicas=1)"
+  fi
 
   echo "  Czekam na start kontenera (https://${FQDN}/healthz)..."
   for i in $(seq 1 24); do
@@ -589,21 +606,24 @@ PY
   echo "  Region      : ${ENV_LOC}"
   echo "  Modele ML   : wbudowane (dobowy 1-5 dni + nowcast +1/+3/+6h)"
   echo "  Nadawca mail: ${ACS_SENDER} (Azure Communication Services)"
-  echo "  Trwałe dane : Azure Files '${SHARE_NAME}' -> /app/data"
+  echo "  Baza danych : ${DATA_INFO}"
   echo "================================================================"
   echo ""
   echo "Pierwszy krok: wejdź na https://${FQDN}/register i załóż swoje konto"
   echo "(pierwsze konto w bazie automatycznie otrzymuje rolę Administratora)."
-  echo ""
-  echo "Opcjonalnie — własna subdomena (np. airq.tenmc.pl):"
-  echo "  1. W panelu DNS dodaj 2 rekordy:"
-  echo "     TXT   asuid.airq   ->  ${VERIFY_ID}"
-  echo "     CNAME airq         ->  ${FQDN}   (na Cloudflare: szara chmurka DNS only!)"
-  echo "  2. Gdy DNS się rozejdzie (dig +short TXT asuid.airq.tenmc.pl), uruchom:"
-  echo "     D=airq.tenmc.pl"
-  echo "     az containerapp hostname add -g $RG -n $APP_NAME --hostname \$D && \\"
-  echo "     az containerapp hostname bind -g $RG -n $APP_NAME --hostname \$D --environment $ENV_NAME --validation-method CNAME && \\"
-  echo "     az containerapp update -g $RG -n $APP_NAME --set-env-vars APP_URL=https://\$D CORS_ORIGINS=https://${FQDN},https://\$D -o none && echo Gotowe"
+
+  if [ -n "$VERIFY_ID" ] && [ "$MOUNT_AZURE_FILES" = "yes" ]; then
+    echo ""
+    echo "Opcjonalnie — własna subdomena (np. airq.tenmc.pl):"
+    echo "  1. W panelu DNS dodaj 2 rekordy:"
+    echo "     TXT   asuid.airq   ->  ${VERIFY_ID}"
+    echo "     CNAME airq         ->  ${FQDN}   (na Cloudflare: szara chmurka DNS only!)"
+    echo "  2. Gdy DNS się rozejdzie (dig +short TXT asuid.airq.tenmc.pl), uruchom:"
+    echo "     D=airq.tenmc.pl"
+    echo "     az containerapp hostname add -g $RG -n $APP_NAME --hostname \$D && \\"
+    echo "     az containerapp hostname bind -g $RG -n $APP_NAME --hostname \$D --environment $ENV_NAME --validation-method CNAME && \\"
+    echo "     az containerapp update -g $RG -n $APP_NAME --set-env-vars APP_URL=https://\$D CORS_ORIGINS=https://${FQDN},https://\$D -o none && echo Gotowe"
+  fi
 }
 
 main "$@"
