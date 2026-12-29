@@ -27,7 +27,7 @@ function Correlations({ embedded = false }) {
     setError('');
     api
       .get('/data/correlations', {
-        params: { lat: location.latitude, lon: location.longitude },
+        params: { lat: location.latitude, lon: location.longitude, city: location.name },
         timeout: 180000,
       })
       .then((res) => !cancelled && setData(res.data))
@@ -73,12 +73,12 @@ function Correlations({ embedded = false }) {
         <div className="insight-body">
           {data.source && (
             <p className="insight-summary">
-              Dane z bazy dla stacji <strong>{data.source.city}</strong>
-              {data.source.city !== location.name && data.source.distance_km != null
+              <strong>{data.source.city || location.name}</strong>
+              {data.source.city && data.source.city !== location.name && data.source.distance_km != null
                 ? ` (${formatNumber(data.source.distance_km, 0)} km od ${location.name})`
                 : ''}{' '}
-              · {formatNumber(data.n_hours, 0)} godz. ({formatDate(data.source.period_start)} -{' '}
-              {formatDate(data.source.period_end)}).
+              ({data.source.pm2_5_source}) · {formatNumber(data.n_hours, 0)} godz. (
+              {formatDate(data.source.period_start)} - {formatDate(data.source.period_end)}).
             </p>
           )}
           <section className="insight-section">

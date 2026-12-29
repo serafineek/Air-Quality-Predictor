@@ -301,10 +301,14 @@ def correlation_summary(frame: pd.DataFrame, meta: dict | None = None) -> dict:
     pearson = table[order].corr(method="pearson")
     spearman = table[order].corr(method="spearman")
 
+    is_openmeteo = bool(meta and meta.get("dataset_file") == "open-meteo")
+    pm_label = "PM2.5 (archiwum CAMS)" if is_openmeteo else CORR_LABELS["pm2_5"]
+    labels_map = {**CORR_LABELS, "pm2_5": pm_label}
+
     with_pm = [
         {
             "feature": name,
-            "label": CORR_LABELS.get(name, name),
+            "label": labels_map.get(name, name),
             "pearson": _r(pearson.loc[name, "pm2_5"], 3),
             "spearman": _r(spearman.loc[name, "pm2_5"], 3),
         }
@@ -314,7 +318,7 @@ def correlation_summary(frame: pd.DataFrame, meta: dict | None = None) -> dict:
 
     matrix = {
         "names": order,
-        "labels": [CORR_LABELS.get(n, n) for n in order],
+        "labels": [labels_map.get(n, n) for n in order],
         "values": [[_r(pearson.loc[a, b], 3) for b in order] for a in order],
     }
 

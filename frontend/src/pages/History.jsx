@@ -30,7 +30,7 @@ function History() {
     setError('');
     api
       .get('/data/history', {
-        params: { lat: location.latitude, lon: location.longitude, years },
+        params: { lat: location.latitude, lon: location.longitude, years, city: location.name },
         timeout: 180000,
       })
       .then((res) => !cancelled && setData(res.data))
