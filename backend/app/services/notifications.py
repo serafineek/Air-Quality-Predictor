@@ -17,11 +17,12 @@ from app.config import settings
 from app.database import SessionLocal
 from app.models.user import User
 from app.services.air_quality import CLASS_LABELS, classify_pm25
-from app.services.gios import fetch_recent_pm25
+from app.services.gios import fetch_daily_history, fetch_recent_pm25
 from app.services.forecast import build_forecast_days, cams_daily_means, weather_frame
+from app.services.forecast_daily import load_daily_bundle, nearest_city, predict_daily
 from app.services.model_store import best_run, latest_runs, load_bundle
 from app.services.mail_settings import load as mail_state
-from app.services.openmeteo import OpenMeteoError, fetch_forecast
+from app.services.openmeteo import OpenMeteoError, fetch_forecast, fetch_past_weather
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,7 @@ async def build_digest(user: User, db) -> dict:
     target, word = _target_day(user.notify_period, now_local)
 
     raw = await fetch_forecast(user.city_latitude, user.city_longitude)
+    daily_bundle = load_daily_bundle()
     runs = latest_runs(db)
     bundle = None
     if runs:
@@ -91,17 +93,60 @@ async def build_digest(user: User, db) -> dict:
         except OSError:
             bundle = None
 
+    bundle_for_days = None if daily_bundle is not None else bundle
     recent = (
-        await fetch_recent_pm25(user.city_latitude, user.city_longitude) if bundle is not None else None
+        await fetch_recent_pm25(user.city_latitude, user.city_longitude)
+        if bundle_for_days is not None
+        else None
     )
 
     def compose() -> list[dict]:
         return build_forecast_days(
-            weather_frame(raw["weather"]), cams_daily_means(raw["air"]), bundle,
-            (user.city_latitude, user.city_longitude), recent["frame"] if recent else None,
+            weather_frame(raw["weather"]),
+            cams_daily_means(raw["air"]),
+            bundle_for_days,
+            (user.city_latitude, user.city_longitude),
+            recent["frame"] if recent else None,
         )
 
     days = await run_in_threadpool(compose)
+
+    if daily_bundle is not None:
+        city_key = nearest_city(daily_bundle, user.city_latitude, user.city_longitude)
+        history, past_raw = await asyncio.gather(
+            fetch_daily_history(user.city_latitude, user.city_longitude),
+            fetch_past_weather(user.city_latitude, user.city_longitude),
+            return_exceptions=True,
+        )
+        if not isinstance(history, Exception) and history is not None and city_key is not None:
+            try:
+                import pandas as pd
+
+                def daily_preds() -> dict:
+                    past_frame = (
+                        weather_frame(past_raw)
+                        if not isinstance(past_raw, Exception) and past_raw is not None
+                        else pd.DataFrame()
+                    )
+                    return predict_daily(
+                        daily_bundle,
+                        city_key,
+                        user.city_latitude,
+                        user.city_longitude,
+                        weather_frame(raw["weather"]),
+                        raw["air"],
+                        history,
+                        past_frame,
+                        None,
+                    )
+
+                preds = await run_in_threadpool(daily_preds)
+                for d in days:
+                    pred = preds.get(d["date"])
+                    if pred is not None:
+                        d["model"] = pred["model"]
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Daily model fallback in digest: %s", exc)
     day = next((d for d in days if d["date"] == target), None)
     if day is None:
         raise OpenMeteoError("Brak prognozy na wybrany dzień.")

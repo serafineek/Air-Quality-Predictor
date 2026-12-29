@@ -38,8 +38,8 @@ function AdminMail() {
     <section className="panel notify" aria-labelledby="admin-mail-title">
       <h2 id="admin-mail-title">Wysyłka alertów (administrator)</h2>
       <p className="notify-lede">
-        SMTP konfigurujesz w zmiennych środowiskowych kontenera backendu. Tutaj włączasz lub
-        wyłączasz faktyczną wysyłkę — domyślnie jest wyłączona.
+        Dane SMTP pobierane są z pliku <code>.env</code>. Poniżej możesz włączyć lub zatrzymać
+        wysyłkę alertów.
       </p>
       <dl className="retrain-grid">
         <div>
@@ -66,8 +66,7 @@ function AdminMail() {
         </button>
       </div>
       <p className="notify-hint">
-        Instrukcja podłączenia poczty: docs/powiadomienia-email-smtp.md w repozytorium / sklepie
-        agenta.
+        Konfiguracja SMTP (np. Gmail): <code>docs/powiadomienia-email-smtp.md</code>.
       </p>
     </section>
   );
