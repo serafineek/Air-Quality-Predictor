@@ -52,7 +52,7 @@ class ForecastDay(BaseModel):
     model: ForecastModelOut | None = None
     horizon: int | None = None  # ile dni naprzód prognozuje model dobowy (1-5)
     uses_history: bool = False
-    model_source: str | None = None  # np. v3_no2
+    model_source: str | None = None  # np. daily_ensemble
     offline_accuracy: float | None = None  # trafność offline (test 2024) dla tego horyzontu
     model_note: str | None = None  # gdy brak prognozy klasy (np. dzień 6+)
 

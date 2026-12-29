@@ -124,7 +124,7 @@ async def get_forecast(
         except OSError:
             bundle = None  # plik modelu zniknął – pokażemy samą pogodę i CAMS
 
-    # Prognoza na stronie głównej: V3_NO2 na dni 1–5. Stary model z CSV nie nakładamy na karty.
+    # Prognoza na stronie głównej: model dobowy na dni 1–5 (fallback do modelu CSV gdy brak pakietu).
     bundle_for_cards = None if daily_bundle is not None else bundle
     recent = await fetch_recent_pm25(lat, lon) if bundle_for_cards is not None else None
 
@@ -183,7 +183,7 @@ async def get_forecast(
                         day["model"] = pred["model"]
                         h = pred["horizon"]
                         day["horizon"] = h
-                        day["model_source"] = "v3_no2"
+                        day["model_source"] = "daily_ensemble"
                         acc = per_h_offline.get(h) or per_h_offline.get(str(h))
                         if acc is not None:
                             day["offline_accuracy"] = float(acc)
@@ -197,7 +197,7 @@ async def get_forecast(
                 continue
             day["model"] = None
             day["model_note"] = (
-                "Poza zasięgiem modelu dobowego V3_NO2 — klasa PM2.5 tylko na 5 najbliższych dni."
+                "Klasyfikacja PM2.5 obejmuje pierwszych 5 dni prognozy."
             )
 
     used = any(day.get("uses_history") for day in days)
@@ -209,7 +209,7 @@ async def get_forecast(
         "model": (
             {
                 "algorithm": "daily_ensemble",
-                "algorithm_label": "V3_NO2 — LightGBM dobowy (dni 1–5)",
+                "algorithm_label": "Zespół dobowy (Adaptive-CAMS + Pogoda/GIOŚ, 1–5 dni)",
                 "trained_for": run.city if run is not None else None,
             }
             if daily_used

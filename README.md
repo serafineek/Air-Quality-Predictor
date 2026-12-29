@@ -52,7 +52,7 @@ czynniki pogodowe wpływają na wynik.
 - **Konto** zakłada się tylko po to, by dostawać prognozę e-mailem. Po rejestracji aplikacja otwiera Profil,
   gdzie wybierasz domyślne miasto oraz porę przypomnień (rano lub wieczorem).
 
-- **Administrator** trenuje modele, ma dostęp do zakładek Modele, Korelacje, Pliki CSV i Analiza.
+- **Administrator** ma dostęp do zakładek **Dane i historia** (historia PM2.5 + korelacje) oraz **Modele** (skuteczność, analiza pojedynczego przypadku, klasyfikacja CSV i trening).
   Administratorem zostaje pierwsze zarejestrowane konto. Dodatkowych administratorów wskazuje
   zmienna `ADMIN_EMAILS` w pliku `.env` (adresy po przecinku, np. `ADMIN_EMAILS=ja@gmail.com`).
   Jeśli baza już istnieje i nikt nie jest adminem, rolę dostaje najstarsze konto.
@@ -133,7 +133,7 @@ granice województw: repozytorium ppatrzyk/polska-geojson (dane z Państwowego R
 
 Plik CSV może mieć dodatkową kolumnę `city` (albo `miasto`). Każde miasto musi mieć własną godzinową serię; cechy są liczone osobno dla każdego miasta, a podział na część uczącą i testową jest chronologiczny dla całości. Skrypt `tools/build_training_csv.py` buduje CSV z danych GIOŚ i Open-Meteo. Pliki nad 1 MB wymagają `client_max_body_size` w nginx (ustawione na 40 MB).
 
-Cechy modelu to m.in. pogoda z kilku ostatnich dób (średnie, minima, godziny bezwietrzne i mroźne) oraz położenie (kolumny `latitude`, `longitude`; przy treningu z Open-Meteo wstawiane automatycznie). Plik `wszystkie-miasta.csv` ma te kolumny.
+Cechy modelu to m.in. pogoda z kilku ostatnich dób (średnie, minima, godziny bezwietrzne i mroźne) oraz położenie (kolumny `latitude`, `longitude`; przy treningu z Open-Meteo wstawiane automatycznie).
 
 ## Pomiary z poprzednich dni (dziś i jutro)
 
