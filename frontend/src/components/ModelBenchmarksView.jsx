@@ -16,7 +16,7 @@ function MetricCells({ row }) {
   );
 }
 
-const SECTION_ORDER = ['hourly', 'hourly_24', 'daily', 'daily_per_h'];
+const SECTION_ORDER = ['hourly', 'daily', 'daily_per_h', 'binary_15'];
 
 function ModelBenchmarksView() {
   const [data, setData] = useState(null);

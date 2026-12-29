@@ -2,6 +2,69 @@
   margin-bottom: 3.5rem;
 }
 
+.short-term-wrap {
+  margin-bottom: 2rem;
+}
+
+.short-term-title {
+  margin: 0 0 0.85rem;
+  font-size: 1.05rem;
+}
+
+.short-term-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+  max-width: 39rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.short-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem 1rem 0.95rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-top: 4px solid var(--level, var(--rule-strong));
+  border-radius: var(--radius);
+}
+
+.short-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.short-horizon {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.short-time {
+  font-size: 0.85rem;
+  color: var(--ink-3);
+}
+
+.short-level {
+  margin: 0.1rem 0 0.15rem;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-stretch: 78%;
+  line-height: 1;
+  color: var(--level, var(--ink-3));
+}
+
+@media (max-width: 560px) {
+  .short-term-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .forecast-head {
   display: flex;
   flex-wrap: wrap;

@@ -22,6 +22,44 @@ function dayName(date, index) {
   return weekdayName(date);
 }
 
+function hourLabel(iso) {
+  return iso && iso.length >= 16 ? iso.slice(11, 16) : '';
+}
+
+function ShortTermStrip({ items }) {
+  if (!items?.length) return null;
+  return (
+    <div className="short-term-wrap" aria-label="Prognoza krótkoterminowa na najbliższe godziny">
+      <h3 className="short-term-title">Najbliższe godziny</h3>
+      <ul className="short-term-grid">
+        {items.map((item) => {
+          const { model } = item;
+          const prob = model.probabilities[model.predicted_class];
+          return (
+            <li key={item.horizon_hours} className="short-card" data-level={model.predicted_key}>
+              <div className="short-card-head">
+                <span className="short-horizon">+{item.horizon_hours} h</span>
+                <span className="short-time num">{hourLabel(item.time)}</span>
+              </div>
+              <p className="short-level">{model.predicted_class}</p>
+              <div className="prob-bar" aria-hidden="true">
+                {LEVEL_KEYS.map((key) => (
+                  <span
+                    key={key}
+                    data-level={key}
+                    style={{ width: `${(model.probabilities[LEVELS[key].label] ?? 0) * 100}%` }}
+                  />
+                ))}
+              </div>
+              <p className="day-caption">Pewność: {formatPercent(prob, 0)}</p>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function DayCard({ day, index }) {
   const level = day.model
     ? { key: day.model.predicted_key, label: day.model.predicted_class }
@@ -162,9 +200,12 @@ function ForecastStrip({ latitude, longitude }) {
   };
 
   const days = (data?.days ?? []).slice(0, FORECAST_DAY_COUNT);
+  const shortTerm = data?.short_term ?? [];
 
   return (
     <section className="forecast" aria-labelledby="forecast-title">
+      <ShortTermStrip items={shortTerm} />
+
       <div className="forecast-head">
         <h2 id="forecast-title">Prognoza — 5 dni</h2>
 
