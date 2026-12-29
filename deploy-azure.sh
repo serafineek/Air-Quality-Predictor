@@ -5,10 +5,10 @@
 # Wklej w Azure Cloud Shell (Bash) — zero ręcznych kroków:
 #   curl -fsSL https://raw.githubusercontent.com/serafineek/Air-Quality-Predictor/main/deploy-azure.sh | bash
 #
-# Opcjonalne zmienne (przed `bash`, np. `... | ADMIN_EMAILS="twoj@mail.pl" bash`):
+# Opcjonalne zmienne (przed `bash`, np. `... | LOCATION="belgiumcentral" bash`):
 #   RG="airq-rg"               - nazwa grupy zasobów
 #   APP_NAME="airq"            - nazwa Container App
-#   LOCATION="polandcentral"   - preferowany region (fallback na swedencentral/westeurope/northeurope/...)
+#   LOCATION=""                - konkretny region (puste = automatyczny wybór z dozwolonych regionów subskrypcji)
 #   ADMIN_EMAILS=""            - e-mail(e) admina (pierwsze konto w pustej bazie i tak dostaje admina automatycznie)
 #   CUSTOM_DOMAIN=""           - np. airq.tenmc.pl (jeśli podepniesz własną subdomenę)
 
@@ -20,7 +20,7 @@ main() {
   local REPO_DIR="${REPO_DIR:-$HOME/Air-Quality-Predictor}"
   local RG="${RG:-airq-rg}"
   local APP_NAME="${APP_NAME:-airq}"
-  local PREFERRED_LOC="${LOCATION:-polandcentral}"
+  local PREFERRED_LOC="${LOCATION:-}"
   local ADMIN_EMAILS="${ADMIN_EMAILS:-}"
   local CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
 
@@ -55,7 +55,7 @@ main() {
   echo "Grupa: $RG | Aplikacja: $APP_NAME | ACR: $ACR_NAME | Storage: $STG_NAME"
   echo ""
 
-  echo "1/7 Rejestracja dostawców i rozszerzeń Azure CLI..."
+  echo "1/7 Rejestracja dostawców, rozszerzeń i wykrywanie dozwolonych regionów subskrypcji..."
   az config set extension.use_dynamic_install=yes_without_prompt -o none
   az extension add --name containerapp --upgrade -o none 2>/dev/null || true
   az extension add --name communication --upgrade -o none 2>/dev/null || true
@@ -68,20 +68,170 @@ main() {
     fi
   done
 
-  echo "2/7 Grupa zasobów ($RG, region: $PREFERRED_LOC)..."
-  az group create --name "$RG" --location "$PREFERRED_LOC" -o none
+  # Automatyczne wykrycie dozwolonych regionów (kluczowe dla Azure for Students z polityką Allowed Locations!)
+  local TMP_POLICY TMP_APP_LOCS TMP_EXISTING_LOCS
+  TMP_POLICY="$(mktemp /tmp/airq-pol.XXXXXX.json)"
+  TMP_APP_LOCS="$(mktemp /tmp/airq-applocs.XXXXXX.json)"
+  TMP_EXISTING_LOCS="$(mktemp /tmp/airq-exlocs.XXXXXX.json)"
+  az policy assignment list -o json > "$TMP_POLICY" 2>/dev/null || echo "[]" > "$TMP_POLICY"
+  az provider show --namespace Microsoft.App --query "resourceTypes[?resourceType=='managedEnvironments'].locations[]" -o json > "$TMP_APP_LOCS" 2>/dev/null || echo "[]" > "$TMP_APP_LOCS"
+  az resource list --query "[?type=='Microsoft.App/managedEnvironments'].location" -o json > "$TMP_EXISTING_LOCS" 2>/dev/null || echo "[]" > "$TMP_EXISTING_LOCS"
+
+  local CANDIDATE_REGIONS_STR
+  CANDIDATE_REGIONS_STR="$(python3 - "$PREFERRED_LOC" "$TMP_POLICY" "$TMP_APP_LOCS" "$TMP_EXISTING_LOCS" <<'PY'
+import json, re, sys
+
+pref = (sys.argv[1] or "").strip().lower().replace(" ", "")
+
+def norm(loc: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (loc or "").lower())
+
+def load_json(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+policies = load_json(sys.argv[2])
+app_locs_raw = load_json(sys.argv[3])
+existing_env_locs = [norm(x) for x in load_json(sys.argv[4]) if x]
+
+app_locs = {norm(x) for x in app_locs_raw if x}
+
+# Zbierz przecięcie wszystkich polityk typu listOfAllowedLocations / allowedLocations
+allowed_sets = []
+for pol in policies if isinstance(policies, list) else []:
+    params = pol.get("parameters") or {}
+    if not isinstance(params, dict):
+        continue
+    for k, v in params.items():
+        if "allowedlocation" in k.lower() and isinstance(v, dict) and isinstance(v.get("value"), list):
+            vals = {norm(x) for x in v["value"] if isinstance(x, str) and norm(x) != "global"}
+            if vals:
+                allowed_sets.append(vals)
+
+policy_allowed = set.intersection(*allowed_sets) if allowed_sets else set()
+if not policy_allowed and allowed_sets:
+    policy_allowed = set.union(*allowed_sets)
+
+# Preferowana kolejność (Europa najbliżej Polski, potem reszta Europy i USA)
+eu_order = [
+    "polandcentral",
+    "germanywestcentral",
+    "belgiumcentral",
+    "swedencentral",
+    "westeurope",
+    "northeurope",
+    "francecentral",
+    "austriaeast",
+    "switzerlandnorth",
+    "italynorth",
+    "spaincentral",
+    "norwayeast",
+    "uksouth",
+    "ukwest",
+    "germanynorth",
+    "eastus",
+    "eastus2",
+    "westus2",
+    "centralus",
+]
+
+ordered = []
+def add(loc):
+    if loc and loc not in ordered:
+        ordered.append(loc)
+
+if pref:
+    add(pref)
+
+if policy_allowed:
+    # Najpierw regiony jednocześnie dozwolone polityką ORAZ wspierające Container Apps
+    both = policy_allowed & app_locs if app_locs else policy_allowed
+    # 1. Regiony, w których na tej subskrypcji już stoi działające Container Apps Environment
+    for loc in existing_env_locs:
+        if loc in both:
+            add(loc)
+    # 2. Regiony z preferowanej listy europejskiej
+    for loc in eu_order:
+        if loc in both:
+            add(loc)
+    # 3. Pozostałe regiony z przecięcia (np. USA/Azja w Azure for Students)
+    for loc in sorted(both):
+        add(loc)
+    # 4. Ewentualnie pozostałe z polityki jako ostateczny fallback
+    for loc in sorted(policy_allowed):
+        add(loc)
+else:
+    for loc in existing_env_locs:
+        if not app_locs or loc in app_locs:
+            add(loc)
+    for loc in eu_order:
+        if not app_locs or loc in app_locs:
+            add(loc)
+
+print(" ".join(ordered))
+PY
+)"
+  rm -f "$TMP_POLICY" "$TMP_APP_LOCS" "$TMP_EXISTING_LOCS"
+
+  local CANDIDATE_REGIONS=()
+  # shellcheck disable=SC2206
+  CANDIDATE_REGIONS=($CANDIDATE_REGIONS_STR)
+  if [ "${#CANDIDATE_REGIONS[@]}" -eq 0 ]; then
+    CANDIDATE_REGIONS=(belgiumcentral germanywestcentral swedencentral westeurope northeurope polandcentral francecentral eastus)
+  fi
+  local DEPLOY_LOC="${CANDIDATE_REGIONS[0]}"
+  echo "  Kandydaci regionów (wg polityki subskrypcji): ${CANDIDATE_REGIONS[*]}"
+  echo "  Wybrany region główny: $DEPLOY_LOC"
+
+  echo "2/7 Grupa zasobów ($RG)..."
+  if ! az group show --name "$RG" -o none 2>/dev/null; then
+    local rg_created="no" loc
+    for loc in "${CANDIDATE_REGIONS[@]}"; do
+      if az group create --name "$RG" --location "$loc" -o none 2>/dev/null; then
+        DEPLOY_LOC="$loc"
+        rg_created="yes"
+        break
+      fi
+    done
+    if [ "$rg_created" != "yes" ]; then
+      az group create --name "$RG" --location "$DEPLOY_LOC" -o none
+    fi
+  else
+    echo "  Używam istniejącej grupy zasobów: $RG"
+  fi
 
   echo "3/7 Trwały magazyn danych (Azure Files pod SQLite /app/data)..."
   if ! az storage account show --name "$STG_NAME" --resource-group "$RG" -o none 2>/dev/null; then
-    az storage account create \
-      --name "$STG_NAME" \
-      --resource-group "$RG" \
-      --location "$PREFERRED_LOC" \
-      --sku Standard_LRS \
-      --kind StorageV2 \
-      --allow-blob-public-access false \
-      -o none
+    local stg_ok="no" stg_tried="" loc
+    for loc in "$DEPLOY_LOC" "${CANDIDATE_REGIONS[@]}"; do
+      case " $stg_tried " in *" $loc "*) continue ;; esac
+      stg_tried="$stg_tried $loc"
+      echo "  Tworzę Storage Account w regionie: $loc ..."
+      if az storage account create \
+        --name "$STG_NAME" \
+        --resource-group "$RG" \
+        --location "$loc" \
+        --sku Standard_LRS \
+        --kind StorageV2 \
+        --allow-blob-public-access false \
+        -o none; then
+        DEPLOY_LOC="$loc"
+        stg_ok="yes"
+        break
+      fi
+    done
+    if [ "$stg_ok" != "yes" ]; then
+      echo "BŁĄD: nie udało się utworzyć Storage Account w żadnym dozwolonym regionie (${CANDIDATE_REGIONS[*]})." >&2
+      exit 1
+    fi
+  else
+    DEPLOY_LOC="$(az storage account show --name "$STG_NAME" --resource-group "$RG" --query location -o tsv)"
+    echo "  Używam istniejącego Storage Account: $STG_NAME ($DEPLOY_LOC)"
   fi
+
   local STG_KEY
   STG_KEY="$(az storage account keys list --resource-group "$RG" --account-name "$STG_NAME" --query '[0].value' -o tsv)"
   if ! az storage share-rm show --resource-group "$RG" --storage-account "$STG_NAME" --name "$SHARE_NAME" -o none 2>/dev/null; then
@@ -147,13 +297,26 @@ main() {
 
   echo "5/7 Rejestr obrazów (ACR) i budowanie obrazu w chmurze (z modelami ML z repo)..."
   if ! az acr show --name "$ACR_NAME" --resource-group "$RG" -o none 2>/dev/null; then
-    az acr create \
-      --resource-group "$RG" \
-      --name "$ACR_NAME" \
-      --location "$PREFERRED_LOC" \
-      --sku Basic \
-      --admin-enabled true \
-      -o none
+    local acr_ok="no" acr_tried="" loc
+    for loc in "$DEPLOY_LOC" "${CANDIDATE_REGIONS[@]}"; do
+      case " $acr_tried " in *" $loc "*) continue ;; esac
+      acr_tried="$acr_tried $loc"
+      echo "  Tworzę ACR w regionie: $loc ..."
+      if az acr create \
+        --resource-group "$RG" \
+        --name "$ACR_NAME" \
+        --location "$loc" \
+        --sku Basic \
+        --admin-enabled true \
+        -o none; then
+        acr_ok="yes"
+        break
+      fi
+    done
+    if [ "$acr_ok" != "yes" ]; then
+      echo "BŁĄD: nie udało się utworzyć Azure Container Registry w żadnym dozwolonym regionie." >&2
+      exit 1
+    fi
   fi
 
   local ACR_SERVER ACR_USER ACR_PASS
@@ -176,7 +339,10 @@ main() {
     ENV_LOC="$(az containerapp env show --name "$ENV_NAME" --resource-group "$RG" --query location -o tsv)"
     echo "  Używam istniejącego środowiska: $ENV_NAME ($ENV_LOC)"
   else
-    for loc in "$PREFERRED_LOC" swedencentral westeurope northeurope germanywestcentral belgiumcentral; do
+    local tried=""
+    for loc in "$DEPLOY_LOC" "${CANDIDATE_REGIONS[@]}"; do
+      case " $tried " in *" $loc "*) continue ;; esac
+      tried="$tried $loc"
       cand="airq-env-${loc}"
       echo "  Próbuję region: $loc ..."
       if az containerapp env create \
@@ -338,6 +504,7 @@ PY
   echo "GOTOWE! AirQ działa na Microsoft Azure:"
   echo "  Adres HTTPS : https://${FQDN}"
   echo "  Healthcheck : ${HEALTH_OK}"
+  echo "  Region      : ${ENV_LOC}"
   echo "  Modele ML   : wbudowane (dobowy 1-5 dni + nowcast +1/+3/+6h)"
   echo "  Nadawca mail: ${ACS_SENDER} (Azure Communication Services)"
   echo "  Trwałe dane : Azure Files '${SHARE_NAME}' -> /app/data"
