@@ -17,8 +17,8 @@ def get_current_user(
 ) -> User:
     """Decode the JWT token and return the authenticated user.
 
-    Raises:
-        HTTPException 401 if the token is invalid or the user doesn't exist.
+    Enforces token_version and email binding to prevent post-revocation use and
+    SQLite primary-key reuse cross-account takeover.
     """
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -30,12 +30,18 @@ def get_current_user(
     if payload is None:
         raise credentials_exception
 
-    user_id: str | None = payload.get("sub")
-    if user_id is None:
+    try:
+        user_id = int(payload.get("sub"))
+    except (TypeError, ValueError):
         raise credentials_exception
 
-    user = db.query(User).filter(User.id == int(user_id)).first()
+    user = db.query(User).filter(User.id == user_id).first()
     if user is None:
+        raise credentials_exception
+
+    token_ver = payload.get("ver")
+    token_email = str(payload.get("email") or "").strip().lower()
+    if token_ver != user.token_version or token_email != user.email.lower():
         raise credentials_exception
 
     return user

@@ -39,11 +39,17 @@ ADVICE = {
         "Trening na zewnątrz zaplanuj lżejszy albo przenieś do środka.",
     ],
     2: [
-        "Unikaj przebywania na zewnątrz, zwłaszcza intensywnego wysiłku.",
-        "Jeśli musisz wyjść, załóż maseczkę z filtrem FFP2 lub FFP3.",
-        "Zamknij okna, a jeśli masz oczyszczacz powietrza, włącz go.",
-        "Dzieci, osoby starsze i chore na serce lub płuca powinny zostać w domu.",
+        "Przewidywane stężenie PM2.5 przekracza 35 µg/m³ (próg dobowy US EPA).",
+        "Ogranicz dłuższy lub intensywny wysiłek na zewnątrz — zwłaszcza dzieci, seniorzy, astmatycy i osoby z chorobami serca.",
+        "Wietrz krótko poza godzinami szczytu grzewczego; jeśli masz oczyszczacz powietrza, włącz go.",
+        "Przy silnym zadymieniu lub dłuższym pobycie na zewnątrz rozważ maseczkę z filtrem FFP2.",
     ],
+}
+
+SUBJECT_LABELS = {
+    0: "dobre",
+    1: "umiarkowane",
+    2: "złe (wysokie PM2.5)",
 }
 
 
@@ -69,7 +75,7 @@ def extra_tips(day: dict, level: int | None) -> list[str]:
         tips.append("Wiatr będzie słaby, więc zanieczyszczenia mogą się utrzymywać przy ziemi.")
     if level is not None and level >= 1 and temp is not None and temp < 3:
         tips.append("Niska temperatura to intensywne ogrzewanie domów, częsta przyczyna smogu.")
-    if (day.get("precipitation") or 0) >= 2:
+    if level is not None and level >= 1 and (day.get("precipitation") or 0) >= 2:
         tips.append("Opady powinny częściowo oczyścić powietrze.")
     return tips
 
@@ -79,21 +85,25 @@ async def build_digest(user: User, db) -> dict:
     if user.city_latitude is None or user.city_longitude is None:
         raise ValueError("Najpierw ustaw ulubione miasto w profilu.")
 
-    tz = ZoneInfo(settings.NOTIFY_TIMEZONE)
+    raw = await fetch_forecast(user.city_latitude, user.city_longitude)
+    city_tz_name = (raw.get("weather") or {}).get("timezone") or settings.NOTIFY_TIMEZONE
+    try:
+        tz = ZoneInfo(city_tz_name)
+    except Exception:  # noqa: BLE001
+        tz = ZoneInfo(settings.NOTIFY_TIMEZONE)
     now_local = datetime.now(tz)
     target, word = _target_day(user.notify_period, now_local)
-
-    raw = await fetch_forecast(user.city_latitude, user.city_longitude)
     daily_bundle = load_daily_bundle()
-    runs = latest_runs(db)
     bundle = None
-    if runs:
-        try:
-            bundle = load_bundle(best_run(runs))
-        except OSError:
-            bundle = None
+    if daily_bundle is None:
+        runs = latest_runs(db)
+        if runs:
+            try:
+                bundle = load_bundle(best_run(runs))
+            except OSError:
+                bundle = None
 
-    bundle_for_days = None if daily_bundle is not None else bundle
+    bundle_for_days = bundle
     recent = (
         await fetch_recent_pm25(user.city_latitude, user.city_longitude)
         if bundle_for_days is not None
@@ -152,24 +162,30 @@ async def build_digest(user: User, db) -> dict:
         raise OpenMeteoError("Brak prognozy na wybrany dzień.")
 
     level, source = _level_index(day)
+    if level is None:
+        raise OpenMeteoError("Brak danych o jakości powietrza na wybrany dzień.")
     city = user.city or "Twoja lokalizacja"
-    label = CLASS_LABELS[level] if level is not None else "brak oceny"
+    label = CLASS_LABELS[level]
     advice = ADVICE.get(level, [])
     advice = advice + extra_tips(day, level)
 
-    subject = f"AirQ, {city}: {word} powietrze {label.lower()}"
+    subject = f"AirQ, {city}: {word} powietrze {SUBJECT_LABELS[level]}"
     lines = [f"Cześć {user.username},", "", f"prognoza jakości powietrza dla miasta {city} na {word} ({target}):", ""]
-    lines.append(f"Ocena: {label}" + (f" (źródło: {source})" if level is not None else ""))
+    lines.append(f"Ocena: {label} (źródło: {source}, skala dobowa WHO ≤15 / US EPA >35 µg/m³)")
     if day.get("cams_pm2_5") is not None:
         lines.append(f"PM2.5 według prognozy CAMS: {day['cams_pm2_5']:.0f} µg/m³")
     if day.get("model"):
         probability = day["model"]["probabilities"][day["model"]["predicted_class"]]
-        lines.append(f"Pewność modelu: {probability * 100:.0f}%")
+        lines.append(f"Pewność modelu: {min(probability * 100, 99):.0f}%")
+    weather_parts = []
     if day.get("temperature") is not None:
-        lines.append(
-            f"Pogoda: {day['temperature']:.0f}°C, wiatr {day['wind_speed']:.0f} km/h, "
-            f"ciśnienie {day['pressure']:.0f} hPa"
-        )
+        weather_parts.append(f"{day['temperature']:.0f}°C")
+    if day.get("wind_speed") is not None:
+        weather_parts.append(f"wiatr {day['wind_speed']:.0f} km/h")
+    if day.get("pressure") is not None:
+        weather_parts.append(f"ciśnienie {day['pressure']:.0f} hPa")
+    if weather_parts:
+        lines.append("Pogoda: " + ", ".join(weather_parts))
     lines += ["", "Co robić:"] + [f"- {tip}" for tip in advice]
     lines += ["", f"Szczegóły: {settings.APP_URL}", "", "Wyłączysz to powiadomienie w profilu."]
     text = "\n".join(lines)
@@ -260,6 +276,34 @@ async def send_digest(user: User, db) -> dict:
     return digest
 
 
+async def send_verification_email(user: User, token: str) -> None:
+    """Send an email confirmation link so only verified mailboxes receive alerts."""
+    base = settings.APP_URL.rstrip("/")
+    url = f"{base}/verify-email?token={token}"
+    subject = "AirQ — potwierdź swój adres e-mail"
+    text = (
+        f"Cześć {user.username},\n\n"
+        f"potwierdź swój adres e-mail, aby włączyć powiadomienia o jakości powietrza w AirQ:\n"
+        f"{url}\n\n"
+        f"Link wygasa po 24 godzinach. Jeśli nie zakładałeś konta, zignoruj tę wiadomość."
+    )
+    html = (
+        "<div style='font-family:Segoe UI,Arial,sans-serif;max-width:540px;margin:0 auto;"
+        "background:#fafafa;padding:24px;border-radius:12px;color:#1c1c1c'>"
+        "<div style='background:#fff;border-radius:10px;padding:20px;"
+        "box-shadow:0 1px 4px rgba(0,0,0,.08)'>"
+        f"<p style='margin:0 0 12px'>Cześć <b>{escape(user.username)}</b>,</p>"
+        "<p style='margin:0 0 18px;color:#444'>Kliknij przycisk poniżej, aby potwierdzić adres "
+        "e-mail i móc otrzymywać codzienne alerty jakości powietrza w AirQ:</p>"
+        f"<p style='margin:0 0 18px'><a href='{escape(url)}' style='display:inline-block;"
+        "padding:10px 18px;background:#1f2428;color:#fff;text-decoration:none;"
+        "border-radius:6px;font-weight:600'>Potwierdź adres e-mail</a></p>"
+        "<p style='margin:0;font-size:12px;color:#666'>Link jest ważny 24 godziny. "
+        "Jeśli to nie Ty, po prostu zignoruj tę wiadomość.</p></div></div>"
+    )
+    await run_in_threadpool(send_email, user.email, {"subject": subject, "text": text, "html": html})
+
+
 def _due(user: User, now_local: datetime) -> bool:
     hour = (
         settings.NOTIFY_MORNING_HOUR if user.notify_period == "morning" else settings.NOTIFY_EVENING_HOUR
@@ -281,7 +325,12 @@ async def notification_loop() -> None:
             try:
                 users = (
                     db.query(User)
-                    .filter(User.notify_enabled.is_(True), User.city_latitude.isnot(None))
+                    .filter(
+                        User.notify_enabled.is_(True),
+                        User.city_latitude.isnot(None),
+                        User.city_longitude.isnot(None),
+                        (User.email_verified.is_(True) | User.is_admin.is_(True)),
+                    )
                     .all()
                 )
                 for user in users:

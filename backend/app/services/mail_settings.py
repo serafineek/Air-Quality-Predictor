@@ -22,12 +22,14 @@ def load() -> dict:
         data = json.loads(_path().read_text())
     except (OSError, ValueError, json.JSONDecodeError):
         data = {}
-    admin_on = bool(data.get("sending_enabled", False))
+    # Jawny wybór administratora w UI nadpisuje wartość startową z ENV (w tym wyłączenie wysyłki).
+    has_override = "sending_enabled" in data
+    effective = bool(data["sending_enabled"]) if has_override else env_on
     return {
         "smtp_configured": settings.smtp_configured,
         "env_send_enabled": env_on,
-        "admin_sending_enabled": admin_on,
-        "sending_active": settings.smtp_configured and (env_on or admin_on),
+        "admin_sending_enabled": effective,
+        "sending_active": settings.smtp_configured and effective,
     }
 
 
