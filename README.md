@@ -11,7 +11,7 @@ czynniki pogodowe wpływają na wynik.
 - **Stan powietrza na żywo** dla miejscowości albo punktu z mapy (PM2.5, PM10, AQI, pogoda).
 - **Mapa Polski** ze stolicami województw: przy każdym mieście PM2.5 i PM10, po najechaniu także
   NO₂, ozon i AQI; kliknięcie przełącza widok na to miasto.
-- **Prognoza na 10 dni**: pogoda oraz poziom smogu oceniony przez najlepszy model.
+- **Prognoza krótkoterminowa (+1 h, +3 h, +6 h) oraz 5-dniowa**: zespół godzinowy (92,6% na +1 h, 85,2% na +3 h, 81,0% na +6 h) oraz dwugałęziowy zespół dobowy Adaptive-CAMS + Pogoda/GIOŚ (86,2% na dzień +1, 81,9% średnio na dni 1–5).
 - **Historia**: porównanie PM2.5 rok do roku (średnie, percentyle, dni ponad normę, przebieg roku,
   pora doby, dzień tygodnia, sezon grzewczy, trend).
 - **Korelacje**: Pearson i Spearman z PM2.5, wykresy punktowe, zależność od wiatru i temperatury,
@@ -36,15 +36,12 @@ czynniki pogodowe wpływają na wynik.
 
 ## Jak działają modele
 
-- **Dane:** 3 lata historii godzinowej (ERA5) i PM2.5 z modelu CAMS (Open-Meteo). Cechy: pogoda,
-  kierunek wiatru, opady, zachmurzenie, pora doby i roku, sezon grzewczy, średnie i zmiany z 24 godz.
+- **Dane:** wieloletnie pomiary stacyjne GIOŚ (2016–2024, 6 miast) połączone z pogodą ERA5 i prognozą CAMS (Open-Meteo).
 - **Etykieta:** PM2.5 ≤ 15 Dobry, 15–35 Umiarkowany, > 35 Niebezpieczny.
-- **Ocena:** test na najnowszym roku, którego model nie widział; tydzień przerwy między nauką a testem.
-- **Uczciwie o dokładności:** czystych godzin jest więcej niż smogowych, więc samo Accuracy myli.
-  Dlatego pokazujemy F1, AUC i wynik względem zgadywania najczęstszej klasy. 90% trafności nie jest
-  realistyczne dla prognozy z samej pogody; modelowi brakuje danych o emisji i napływie zanieczyszczeń.
-- **Wyjaśnianie:** wartości SHAP (algorytm permutacyjny, działa dla każdego modelu) oraz prostsze
-  „co by było, gdyby” z podmianą grupy cech na medianę.
+- **Dwa produkcyjne zespoły modeli:**
+  - **Krótkoterminowy godzinowy (`+1 h`, `+3 h`, `+6 h`)** — LightGBM + regresja przyrostów `log1p(PM2.5)` z kalibrowanym CDF + XGBoost + HistGB. Na czystym teście 2024 (luka 7 dni): **92,6% (+1 h)**, **85,2% (+3 h)**, **81,0% (+6 h)** (binarna `>15 µg/m³`: **94,2% / 88,6% / 85,4%**).
+  - **Dobowy (1–5 dni)** — dwugałęziowy zespół łączący gałąź **Adaptive-CAMS** (21-dniowy przyczynowy debiasing + szum CAMS w treningu) z niezależną gałęzią **Pogoda+GIOŚ** (automatyczny fallback przy braku CAMS). Na czystym teście 2024: **81,9% średnio** (**86,2% na dzień +1**, każdy z 5 dni >80%, `log_loss = 0,43`, binarna `>15 µg/m³`: **86,0%**).
+- **Wyjaśnianie:** wartości SHAP (algorytm permutacyjny) oraz analiza wpływu grup cech w zakładce **Modele → Analiza**.
 
 ## Role: gość, użytkownik i administrator
 

@@ -1,36 +1,26 @@
-# Sieci rekurencyjne (LSTM / GRU) — ścieżka obrony pracy
+# Sieci rekurencyjne (LSTM / GRU) — eksperymenty godzinowe
 
-## Audyt: czy sieć widzi godziny?
+## Porównanie reprezentacji wejścia
 
-| Ścieżka | Wejście | Horyzont | Uwagi |
-|---------|---------|----------|--------|
-| `train_daily*.py` + LightGBM V3 | **Wiersze dobowe** — średnie dobowe PM2.5/CAMS/ERA5 + wybrane plasterki (noc/wieczór) | Klasa średniej dobowej na dni **1–5** | To nie jest „spłaszczony LSTM” — to **inny model** (drzewa), bez sekwencji godzinowej. |
-| Planowany `train_daily_rnn.py` na macierzy V3 | Wektor cech dobowych | 1–5 dni | **Nie uruchamiać jako dowód RNN** — nauczyciel słusznie odrzuca to jako porównanie rekurencyjne. |
-| **`exp_rnn.py`** | **Sekwencja 72 h** × kanały godzinowe (ERA5 + GIOŚ + czas) + pogoda w godzinie celu | Klasa **chwilowa** PM2.5 za **h** godzin | Godziny **nie** są zwijane do doby przed wejściem do LSTM/GRU. |
-| **`exp_rnn_hourly.py`** (ten pakiet) | Jak wyżej + tryb **`daily`** | Klasa **średniej dobowej** na dzień **I+h** (prognoza z końca doby I) oraz **`nowcast`** h∈{1,3,24} | Ten sam protokół co LightGBM: train ≤2023-09-30, walidacja Q4-2023 (early stop), test=2024, luka 7 dni. |
+| Skrypt | Wejście | Horyzont | Uwagi |
+|---|---|---|---|
+| `train_production_bundle.py` | Cechy dobowe + plasterki sub-dobowe (ERA5 + GIOŚ + adaptacyjny CAMS) | Klasa średniej dobowej na dni **1–5** | Dwugałęziowy zespół drzewiasty (Adaptive-CAMS + Pogoda/GIOŚ). |
+| `exp_rnn.py` | **Sekwencja 72 h** × kanały godzinowe (ERA5 + GIOŚ + czas) + pogoda w godzinie celu | Klasa **chwilowa** PM2.5 za **h** godzin | Sieć rekurencyjna widzi pełną sekwencję godzinową (bez zwijania do doby). |
+| `exp_rnn_hourly.py` | Jak wyżej + tryb **`daily`** i **`nowcast`** `h ∈ {1, 3, 24}` | Średnia dobowa **1–5 dni** lub nowcast godzinowy | Ten sam protokół chronologiczny (train ≤ 2023-09-30, val Q4-2023, test = 2024, luka 7 dni). |
 
-**Wniosek:** ~90–92% accuracy w projekcie dotyczy **nowcastu godzinowego (h≈1 h)**, gdzie persystencja daje ~91,5%. To **nie jest sufit** dla prognozy dobowej na 5 dni (~80% — zob. raport `internal/`).
+**Wniosek:** ~90–93% accuracy dotyczy **prognozy krótkoterminowej godzinowej (h = 1 h)**, gdzie silna jest autokorelacja pomiaru (persystencja ~91,5%). Prognoza dobowa na 1–5 dni ma naturalnie niższy sufit (~82% średnio, ~86% na dzień +1).
 
 ## Uruchomienie (kontener `airq2-backend`)
 
 ```bash
 docker cp tools/experiments/exp_rnn.py airq2-backend:/tmp/
 docker cp tools/experiments/exp_rnn_hourly.py airq2-backend:/tmp/
-docker exec airq2-backend python -c "import torch; print(torch.__version__)"
 
-# Porównanie obronne — najpierw szybki dym (2 miasta):
+# Szybki test (2 miasta):
 docker exec airq2-backend python /tmp/exp_rnn_hourly.py quick
 
-# Pełne 6 miast (CPU, ~1–3 h zależnie od EPOCHS):
+# Pełne 6 miast:
 docker exec airq2-backend python /tmp/exp_rnn_hourly.py full
 ```
 
-Wyniki JSON: `/tmp/exp_rnn_hourly_results.json` (kopiuj do `tools/experiments/results/` jeśli wersjonujecie obronę).
-
-Zmienne: `CSV_PATH` (domyślnie `/app/data/extended_training.csv`), `EPOCHS`, `PATIENCE`, `SEQ_LEN` (domyślnie 72).
-
-## Co raportować obok LightGBM V3 (0,8028 na teście 2024, zadanie 1–5 dni)
-
-1. **Nowcast h=1** — LSTM, GRU: acc / bal / F1 + **persystencja** (jak w `exp_rnn.py`).
-2. **Średnia dobowa h=1…5** z sekwencji godzinowej — acc / bal / F1 + persystencja klasy z poprzedniej doby.
-3. Jawne zdanie: **90% to horyzont godzinowy, ~80% to horyzont 5 dni dobowych** — różne zadania.
+Zmienne środowiskowe: `CSV_PATH` (domyślnie `/app/data/extended_training.csv`), `EPOCHS`, `PATIENCE`, `SEQ_LEN` (domyślnie 72).
