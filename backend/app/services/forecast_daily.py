@@ -599,7 +599,8 @@ def predict_daily(
             X_wg = _build_X(group, bundle["features_wg"], medians)
             p_ac = np.mean([_eval_member(m, X_ac) for m in ac_models], axis=0)
             p_wg = np.mean([_eval_member(m, X_wg) for m in wg_models], axis=0)
-            w_ac = float(bundle.get("blend_w_ac", 0.55))
+            w_by_h = bundle.get("blend_w_ac_by_h") or {1: 0.48, 2: 0.53, 3: 0.56, 4: 0.60, 5: 0.62}
+            w_ac = float(w_by_h.get(h_int, bundle.get("blend_w_ac", 0.55)))
             w_wg = 1.0 - w_ac
             has_cams = group["cams_pm"].notna().to_numpy()
             probs = np.zeros_like(p_wg)

@@ -24,6 +24,7 @@ from app.services.gios import (
 )
 from app.services.forecast import build_forecast_days, cams_daily_means, weather_frame
 from app.services.forecast_daily import load_daily_bundle, nearest_city, predict_daily
+from app.services.forecast_hourly import load_hourly_bundle, predict_hourly_nowcast
 from app.services.ml import ALGORITHM_LABELS
 from app.services.model_store import best_run, latest_runs, load_bundle
 from app.services.openmeteo import (
@@ -145,23 +146,40 @@ async def get_forecast(
         logger.warning("Forecast data unusable: %s", exc)
         raise HTTPException(status_code=502, detail="Prognoza z Open-Meteo jest niepełna.")
 
-    # Model dobowy (specjaliści per horyzont) — główna prognoza klasy PM2.5 na 1-5 dni.
+    # Model dobowy (specjaliści per horyzont) + nowcast godzinowy (+1 h, +3 h, +6 h).
     daily_used = False
+    short_term: list[dict] = []
+    hourly_bundle = load_hourly_bundle()
     per_h_offline = (daily_bundle or {}).get("meta", {}).get("test_2024_per_h") or {}
-    if daily_bundle is not None:
-        city = nearest_city(daily_bundle, lat, lon)
-        history, past_raw = await asyncio.gather(
-            fetch_daily_history(lat, lon),
-            fetch_past_weather(lat, lon),
-            return_exceptions=True,
-        )
+
+    if daily_bundle is not None or hourly_bundle is not None:
+        city = nearest_city(daily_bundle, lat, lon) if daily_bundle is not None else None
+        coros = [
+            fetch_daily_history(lat, lon) if daily_bundle is not None else asyncio.sleep(0, result=None),
+            fetch_past_weather(lat, lon) if daily_bundle is not None else asyncio.sleep(0, result=None),
+            fetch_recent_pm25(lat, lon) if (hourly_bundle is not None and recent is None) else asyncio.sleep(0, result=recent),
+        ]
+        history, past_raw, hourly_recent = await asyncio.gather(*coros, return_exceptions=True)
         if isinstance(history, Exception) or history is None:
             history = None
         if isinstance(past_raw, Exception):
             past_raw = None
+        if isinstance(hourly_recent, Exception):
+            hourly_recent = None
+
+        w_frame = weather_frame(raw["weather"])
+
+        if hourly_bundle is not None and hourly_recent is not None:
+            try:
+                short_term = await run_in_threadpool(
+                    predict_hourly_nowcast, hourly_bundle, hourly_recent["frame"], w_frame, lat, lon
+                )
+            except Exception as exc:
+                logger.warning("Hourly nowcast failed: %s", exc)
+
         # Bez dodatkowych 6× CAMS przy każdej prognozie (limit Open-Meteo) — oth_cams_d z mediany.
         oth_cams = None
-        if history is not None and city is not None:
+        if daily_bundle is not None and history is not None and city is not None:
             try:
                 def daily_preds() -> dict:
                     if past_raw is not None:
@@ -172,7 +190,7 @@ async def get_forecast(
                         past_frame = pd.DataFrame()
                     return predict_daily(
                         daily_bundle, city, lat, lon,
-                        weather_frame(raw["weather"]), raw["air"], history, past_frame,
+                        w_frame, raw["air"], history, past_frame,
                         oth_cams,
                     )
 
@@ -203,6 +221,7 @@ async def get_forecast(
     used = any(day.get("uses_history") for day in days)
     return {
         "days": days,
+        "short_term": short_term,
         "history": (
             {key: recent[key] for key in ("station", "distance_km", "last")} if recent and used else None
         ),

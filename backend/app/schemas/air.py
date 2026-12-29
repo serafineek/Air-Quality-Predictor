@@ -1,6 +1,6 @@
 """Schemas for live air quality data."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class AirLevel(BaseModel):
@@ -38,6 +38,8 @@ class ForecastModelOut(BaseModel):
 
 
 class ForecastDay(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     date: str
     temp_min: float | None = None
     temp_max: float | None = None
@@ -69,8 +71,16 @@ class ForecastHistory(BaseModel):
     last: str
 
 
+class ShortTermForecast(BaseModel):
+    horizon_hours: int
+    time: str
+    model: ForecastModelOut
+    offline_accuracy: float | None = None
+
+
 class ForecastResponse(BaseModel):
     days: list[ForecastDay]
+    short_term: list[ShortTermForecast] = []
     history: ForecastHistory | None = None
     model: ForecastModelInfo | None = None
     source: str
