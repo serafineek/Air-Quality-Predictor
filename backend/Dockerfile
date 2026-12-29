@@ -20,9 +20,10 @@ RUN apt-get update \
     && groupadd --system --gid 10001 appuser \
     && useradd --system --uid 10001 --gid 10001 --create-home appuser
 
-# Install dependencies
+# Install dependencies (including CPU-only PyTorch for SimpleRNN / LSTM / GRU / Bidirectional)
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu torch==2.5.1+cpu
 
 # Copy application code, bundled ML models & prepare non-root data directory
 COPY --chown=appuser:appuser app/ ./app/

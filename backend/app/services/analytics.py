@@ -151,6 +151,8 @@ def history_summary(frame: pd.DataFrame) -> dict:
             "change_pct": _r(change * 100, 1),
         }
 
+    time_series = _time_series_analysis(pm, daily_frame)
+
     return {
         "years": years,
         "monthly": monthly_series,
@@ -161,10 +163,108 @@ def history_summary(frame: pd.DataFrame) -> dict:
         "weekdays": WEEKDAYS_PL,
         "season": season,
         "trend": trend,
+        "time_series": time_series,
         "period_start": pm["time"].min().date().isoformat() if len(pm) else None,
         "period_end": pm["time"].max().date().isoformat() if len(pm) else None,
         "n_hours": int(len(pm)),
         "n_rows": int(len(data)),
+    }
+
+
+def _time_series_analysis(pm_hourly: pd.DataFrame, daily_frame: pd.DataFrame) -> dict | None:
+    """Analiza szeregu czasowego: średnie ruchome (SMA/EMA), ruchy kierunkowe i autokorelacja (ACF)."""
+    if len(daily_frame) < 14:
+        return None
+
+    df = daily_frame.sort_values("date").reset_index(drop=True).copy()
+    s = df["pm"].astype(float)
+    df["sma7"] = s.rolling(7, min_periods=3).mean()
+    df["sma30"] = s.rolling(30, min_periods=7).mean()
+    df["ema7"] = s.ewm(span=7, adjust=False).mean()
+
+    # Ruchy kierunkowe (dzień do dnia, próg szumu ±1,0 µg/m³)
+    deltas = s.diff().dropna().to_numpy(dtype=float)
+    thr = 1.0
+    up_mask = deltas > thr
+    down_mask = deltas < -thr
+    flat_mask = ~(up_mask | down_mask)
+    total_tr = int(len(deltas))
+
+    # Najdłuższe serie ruchów w jednym kierunku oraz utrzymanie kierunku (persistence)
+    signs = np.where(up_mask, 1, np.where(down_mask, -1, 0))
+    max_up_streak = 0
+    max_down_streak = 0
+    cur_up = 0
+    cur_down = 0
+    for sig in signs:
+        if sig == 1:
+            cur_up += 1
+            cur_down = 0
+            if cur_up > max_up_streak:
+                max_up_streak = cur_up
+        elif sig == -1:
+            cur_down += 1
+            cur_up = 0
+            if cur_down > max_down_streak:
+                max_down_streak = cur_down
+        else:
+            cur_up = 0
+            cur_down = 0
+
+    non_flat = signs[signs != 0]
+    same_dir = float((non_flat[1:] == non_flat[:-1]).mean()) if len(non_flat) >= 2 else None
+
+    valid_sma30 = df["sma30"].notna()
+    above_sma30 = (
+        float((df.loc[valid_sma30, "pm"] > df.loc[valid_sma30, "sma30"]).mean())
+        if valid_sma30.any()
+        else None
+    )
+
+    # Ostatnie ~180 dni do wykresu średnich ruchomych (etykiety co ~30 dni, żeby oś była czytelna)
+    window = df.tail(180).reset_index(drop=True)
+    step = max(1, len(window) // 6)
+    labels = [
+        window.loc[i, "date"].strftime("%d.%m") if (i % step == 0 or i == len(window) - 1) else ""
+        for i in range(len(window))
+    ]
+
+    # Autokorelacja szeregu godzinowego (ACF) dla kluczowych opóźnień
+    hourly_s = pm_hourly.set_index("time")["pm2_5"].sort_index()
+    full_h = pd.date_range(hourly_s.index.min(), hourly_s.index.max(), freq="h")
+    hourly_s = hourly_s[~hourly_s.index.duplicated()].reindex(full_h)
+    acf = []
+    for lag_h, label in [(1, "+1 h"), (3, "+3 h"), (6, "+6 h"), (12, "+12 h"), (24, "1 doba"), (48, "2 doby"), (168, "7 dni")]:
+        if len(hourly_s) > lag_h + 50:
+            val = hourly_s.autocorr(lag=lag_h)
+            acf.append({"lag_hours": lag_h, "label": label, "value": _r(val, 3)})
+
+    return {
+        "moving_averages": {
+            "days": int(len(window)),
+            "labels": labels,
+            "raw": [_r(v, 1) for v in window["pm"]],
+            "sma7": [_r(v, 1) for v in window["sma7"]],
+            "sma30": [_r(v, 1) for v in window["sma30"]],
+            "ema7": [_r(v, 1) for v in window["ema7"]],
+        },
+        "directional": {
+            "threshold": thr,
+            "total_days": total_tr,
+            "up_days": int(up_mask.sum()),
+            "down_days": int(down_mask.sum()),
+            "flat_days": int(flat_mask.sum()),
+            "up_pct": _r(float(up_mask.mean()), 4) if total_tr else None,
+            "down_pct": _r(float(down_mask.mean()), 4) if total_tr else None,
+            "flat_pct": _r(float(flat_mask.mean()), 4) if total_tr else None,
+            "avg_up_delta": _r(float(deltas[up_mask].mean()), 1) if up_mask.any() else None,
+            "avg_down_delta": _r(float(abs(deltas[down_mask].mean())), 1) if down_mask.any() else None,
+            "max_up_streak": int(max_up_streak),
+            "max_down_streak": int(max_down_streak),
+            "direction_persistence_pct": _r(same_dir, 4),
+            "above_sma30_pct": _r(above_sma30, 4),
+        },
+        "autocorrelation": acf,
     }
 
 

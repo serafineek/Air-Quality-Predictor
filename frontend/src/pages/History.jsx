@@ -253,6 +253,131 @@ function History() {
                 </p>
               </section>
 
+              {data.time_series && (
+                <section className="insight-section">
+                  <h2>Analiza szeregu czasowego - średnie ruchome i ruchy kierunkowe</h2>
+                  <p className="insight-lede">
+                    Dobowe PM2.5 wygładzone zwykłą średnią ruchomą (SMA 7 i 30 dni) oraz wykładniczą
+                    (EMA 7 dni) z ostatnich {data.time_series.moving_averages.days} dni.
+                  </p>
+                  <LineChart
+                    categories={data.time_series.moving_averages.labels}
+                    series={[
+                      {
+                        label: 'PM2.5 dobowe',
+                        color: 'var(--rule-strong, var(--ink-3))',
+                        width: 1.2,
+                        values: data.time_series.moving_averages.raw,
+                      },
+                      {
+                        label: 'SMA 7 dni (zwykła)',
+                        color: 'var(--series-1)',
+                        width: 2.1,
+                        values: data.time_series.moving_averages.sma7,
+                      },
+                      {
+                        label: 'EMA 7 dni (wykładnicza)',
+                        color: 'var(--moderate)',
+                        width: 1.9,
+                        dashed: true,
+                        values: data.time_series.moving_averages.ema7,
+                      },
+                      {
+                        label: 'SMA 30 dni (trend)',
+                        color: 'var(--red)',
+                        width: 2.3,
+                        values: data.time_series.moving_averages.sma30,
+                      },
+                    ]}
+                    yLabel="µg/m³, średnia dobowa i średnie ruchome"
+                    ariaLabel="Szereg czasowy PM2.5 ze średnimi ruchomymi SMA 7, SMA 30 i EMA 7"
+                  />
+                  <Legend
+                    items={[
+                      { label: 'PM2.5 dobowe', color: 'var(--ink-3)' },
+                      { label: 'SMA 7 dni (zwykła)', color: 'var(--series-1)' },
+                      { label: 'EMA 7 dni (wykładnicza)', color: 'var(--moderate)', dashed: true },
+                      { label: 'SMA 30 dni (trend)', color: 'var(--red)' },
+                    ]}
+                  />
+
+                  <div className="insight-pair" style={{ marginTop: '1.5rem' }}>
+                    <div>
+                      <h3>Ruchy kierunkowe (dzień do dnia)</h3>
+                      <div className="table-scroll">
+                        <table className="data-table">
+                          <tbody>
+                            <tr>
+                              <td>Dni wzrostowe (&gt; +1 µg/m³)</td>
+                              <td className="num">
+                                <strong>{formatPercent(data.time_series.directional.up_pct)}</strong> (
+                                {data.time_series.directional.up_days} dni, śr. +
+                                {formatNumber(data.time_series.directional.avg_up_delta)} µg/m³)
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>Dni spadkowe (&lt; -1 µg/m³)</td>
+                              <td className="num">
+                                <strong>{formatPercent(data.time_series.directional.down_pct)}</strong> (
+                                {data.time_series.directional.down_days} dni, śr. -
+                                {formatNumber(data.time_series.directional.avg_down_delta)} µg/m³)
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>Stabilizacja (±1 µg/m³)</td>
+                              <td className="num">
+                                <strong>{formatPercent(data.time_series.directional.flat_pct)}</strong> (
+                                {data.time_series.directional.flat_days} dni)
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>Najdłuższa seria wzrostów / spadków</td>
+                              <td className="num">
+                                <strong>{data.time_series.directional.max_up_streak}</strong> /{' '}
+                                <strong>{data.time_series.directional.max_down_streak}</strong> dni
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>Utrzymanie kierunku (kolejny dzień)</td>
+                              <td className="num">
+                                <strong>
+                                  {formatPercent(data.time_series.directional.direction_persistence_pct)}
+                                </strong>
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>Dni powyżej średniej SMA-30</td>
+                              <td className="num">
+                                <strong>
+                                  {formatPercent(data.time_series.directional.above_sma30_pct)}
+                                </strong>
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {data.time_series.autocorrelation?.length > 0 && (
+                      <div>
+                        <h3>Autokorelacja szeregu (ACF)</h3>
+                        <ColumnChart
+                          items={data.time_series.autocorrelation.map((a) => ({
+                            label: a.label,
+                            value: Math.max(0, a.value ?? 0),
+                            color: 'var(--series-1)',
+                          }))}
+                          yMax={1}
+                          yLabel="korelacja r (0-1) z opóźnionym odczytem PM2.5"
+                          ariaLabel="Autokorelacja szeregu czasowego PM2.5"
+                          valueFormat={(v) => formatNumber(v, 2)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+
               <div className="insight-pair">
                 <section className="insight-section">
                   <h2>Pora doby</h2>

@@ -56,11 +56,13 @@ export function LineChart({ categories, series, yLabel, yMax, height = H, ariaLa
             </text>
           </g>
         ))}
-        {categories.map((c, i) => (
-          <text key={c} className="chart-tick" x={x(i)} y={height - 12} textAnchor="middle">
-            {c}
-          </text>
-        ))}
+        {categories.map((c, i) =>
+          c ? (
+            <text key={`${i}-${c}`} className="chart-tick" x={x(i)} y={height - 12} textAnchor="middle">
+              {c}
+            </text>
+          ) : null
+        )}
         {series.map((s) => {
           const segments = [];
           let current = [];

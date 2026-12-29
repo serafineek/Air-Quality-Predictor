@@ -130,15 +130,81 @@ export const ALGORITHMS = [
     hint: 'Pojedyncze drzewo. Najprostszy model, pokazuje, ile zyskują mocniejsze.',
     params: [{ key: 'max_depth', label: 'Głębokość', defaultValue: 6, min: 1, max: 30 }],
   },
+  {
+    key: 'rnn',
+    group: 'recurrent',
+    label: 'Sieć rekurencyjna (SimpleRNN)',
+    hint: 'Zwykła sieć rekurencyjna przetwarzająca sekwencję ostatnich godzin w przód.',
+    params: [
+      { key: 'hidden_size', label: 'Neurony', defaultValue: 32, min: 16, max: 128 },
+      { key: 'seq_len', label: 'Okno (h)', defaultValue: 12, min: 4, max: 48 },
+      { key: 'epochs', label: 'Epoki', defaultValue: 8, min: 3, max: 25 },
+    ],
+  },
+  {
+    key: 'birnn',
+    group: 'recurrent',
+    label: 'Sieć rekurencyjna dwukierunkowa (Bi-RNN)',
+    hint: 'Dwukierunkowy RNN analizujący przeszłe okno czasowe jednocześnie w przód i wstecz.',
+    params: [
+      { key: 'hidden_size', label: 'Neurony', defaultValue: 32, min: 16, max: 128 },
+      { key: 'seq_len', label: 'Okno (h)', defaultValue: 12, min: 4, max: 48 },
+      { key: 'epochs', label: 'Epoki', defaultValue: 8, min: 3, max: 25 },
+    ],
+  },
+  {
+    key: 'lstm',
+    group: 'recurrent',
+    label: 'Sieć LSTM (jednokierunkowa)',
+    hint: 'Long Short-Term Memory z bramkami pamięci lepiej zapamiętuje dłuższe zależności czasowe.',
+    params: [
+      { key: 'hidden_size', label: 'Neurony', defaultValue: 32, min: 16, max: 128 },
+      { key: 'seq_len', label: 'Okno (h)', defaultValue: 12, min: 4, max: 48 },
+      { key: 'epochs', label: 'Epoki', defaultValue: 8, min: 3, max: 25 },
+    ],
+  },
+  {
+    key: 'bilstm',
+    group: 'recurrent',
+    label: 'Sieć Bi-LSTM (dwukierunkowa)',
+    hint: 'Dwukierunkowy LSTM łączący kontekst sekwencji godzinowej w obu kierunkach.',
+    params: [
+      { key: 'hidden_size', label: 'Neurony', defaultValue: 32, min: 16, max: 128 },
+      { key: 'seq_len', label: 'Okno (h)', defaultValue: 12, min: 4, max: 48 },
+      { key: 'epochs', label: 'Epoki', defaultValue: 8, min: 3, max: 25 },
+    ],
+  },
+  {
+    key: 'gru',
+    group: 'recurrent',
+    label: 'Sieć GRU (jednokierunkowa)',
+    hint: 'Gated Recurrent Unit - uproszczony wariant LSTM, szybszy przy zachowaniu jakości.',
+    params: [
+      { key: 'hidden_size', label: 'Neurony', defaultValue: 32, min: 16, max: 128 },
+      { key: 'seq_len', label: 'Okno (h)', defaultValue: 12, min: 4, max: 48 },
+      { key: 'epochs', label: 'Epoki', defaultValue: 8, min: 3, max: 25 },
+    ],
+  },
+  {
+    key: 'bigru',
+    group: 'recurrent',
+    label: 'Sieć Bi-GRU (dwukierunkowa)',
+    hint: 'Dwukierunkowy GRU przetwarzający okno szeregów czasowych w obu kierunkach.',
+    params: [
+      { key: 'hidden_size', label: 'Neurony', defaultValue: 32, min: 16, max: 128 },
+      { key: 'seq_len', label: 'Okno (h)', defaultValue: 12, min: 4, max: 48 },
+      { key: 'epochs', label: 'Epoki', defaultValue: 8, min: 3, max: 25 },
+    ],
+  },
 ];
 
 export const ALGORITHM_GROUPS = [
   { key: 'advanced', title: 'Zaawansowane modele' },
+  { key: 'recurrent', title: 'Sieci rekurencyjne (szeregi czasowe)' },
   { key: 'baseline', title: 'Punkty odniesienia (drzewa)' },
 ];
 
-// Modele zaznaczone domyślnie (pozostałe do ręcznego włączenia).
-export const DEFAULT_SELECTED = [
+export const TABULAR_MODELS = [
   'xgboost',
   'lightgbm',
   'hist_gradient_boosting',
@@ -146,6 +212,11 @@ export const DEFAULT_SELECTED = [
   'mlp',
   'decision_tree',
 ];
+
+export const RECURRENT_MODELS = ['rnn', 'birnn', 'lstm', 'bilstm', 'gru', 'bigru'];
+
+// Modele zaznaczone domyślnie (wszystkie drzewiaste, MLP i sieci rekurencyjne).
+export const DEFAULT_SELECTED = [...TABULAR_MODELS, ...RECURRENT_MODELS];
 
 export const METRICS = [
   { key: 'accuracy', label: 'Accuracy' },

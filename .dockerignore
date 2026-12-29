@@ -23,3 +23,4 @@ docker-compose*.yml
 Caddyfile.example
 deploy-azure.sh
 .azure-models
+pliki_do_treningu

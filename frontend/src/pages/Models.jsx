@@ -18,6 +18,8 @@ import {
   LEVEL_KEYS,
   LEVELS,
   METRICS,
+  RECURRENT_MODELS,
+  TABULAR_MODELS,
   apiError,
   formatCoord,
   formatDate,
@@ -43,6 +45,9 @@ const PARAM_LABELS = {
   hgb_iter: 'iteracji boostingu',
   alpha: 'regularyzacja',
   l2_regularization: 'L2',
+  hidden_size: 'neuronów',
+  seq_len: 'okno (h)',
+  epochs: 'epok',
 };
 
 function describeParams(params) {
@@ -79,6 +84,7 @@ function Models() {
   const [job, setJob] = useState(null);
   const [error, setError] = useState('');
   const [source, setSource] = useState('csv');
+  const [preset, setPreset] = useState('all');
   const [retrain, setRetrain] = useState(null);
   const [csvFile, setCsvFile] = useState(null);
   const [activeModel, setActiveModel] = useState(null);
@@ -168,11 +174,18 @@ function Models() {
     }, 1500);
   };
 
-  const fixedModels = ALGORITHMS.filter((a) => DEFAULT_SELECTED.includes(a.key));
+  const selectedKeys =
+    preset === 'recurrent'
+      ? RECURRENT_MODELS
+      : preset === 'tabular'
+        ? TABULAR_MODELS
+        : DEFAULT_SELECTED;
+  const fixedModels = ALGORITHMS.filter((a) => selectedKeys.includes(a.key));
 
   const handleTrain = async (e) => {
     e.preventDefault();
     setError('');
+    const modelSpecs = selectedKeys.map((algorithm) => ({ algorithm, params: {} }));
     try {
       let data;
       if (source === 'csv') {
@@ -183,12 +196,14 @@ function Models() {
         const form = new FormData();
         form.append('file', csvFile);
         form.append('city', csvFile.name);
+        form.append('models', JSON.stringify(modelSpecs));
         ({ data } = await api.post('/ml/train-csv', form, { timeout: 120000 }));
       } else {
         ({ data } = await api.post('/ml/train', {
           city: location.name,
           latitude: location.latitude,
           longitude: location.longitude,
+          models: modelSpecs,
         }));
       }
       setJob(data);
@@ -277,11 +292,38 @@ function Models() {
 
         <div className="fixed-set">
           <h2>Zestaw algorytmów</h2>
+          <div className="source-switch" role="group" aria-label="Zestaw modeli do treningu">
+            <button
+              type="button"
+              className="tab"
+              aria-pressed={preset === 'all'}
+              onClick={() => setPreset('all')}
+            >
+              Wszystkie (12)
+            </button>
+            <button
+              type="button"
+              className="tab"
+              aria-pressed={preset === 'recurrent'}
+              onClick={() => setPreset('recurrent')}
+            >
+              Sieci rekurencyjne (RNN / LSTM / GRU)
+            </button>
+            <button
+              type="button"
+              className="tab"
+              aria-pressed={preset === 'tabular'}
+              onClick={() => setPreset('tabular')}
+            >
+              Drzewiaste i MLP (6)
+            </button>
+          </div>
           <p className="muted">{fixedModels.map((a) => a.label).join(', ')}.</p>
           <p className="footnote">
-            Trening aktualizuje model używany w zakładkach Analiza i Pliki CSV (prognoza na stronie
-            głównej korzysta z oddzielnych pakietów produkcyjnych). Źródło Open-Meteo uczy się na
-            danych modelu CAMS.
+            Trening aktualizuje modele używane w zakładkach Analiza i Pliki CSV (prognoza na stronie
+            głównej korzysta z oddzielnych pakietów produkcyjnych). Sieci rekurencyjne (SimpleRNN,
+            LSTM, GRU w wariantach jednokierunkowych i dwukierunkowych) uczą się na 12-godzinnych
+            oknach sekwencji czasowych.
           </p>
         </div>
 

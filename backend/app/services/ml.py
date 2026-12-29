@@ -51,6 +51,7 @@ from app.services.features import (
     fill_missing,
     row_from_values,
 )
+from app.services.rnn_models import RecurrentClassifier
 
 RANDOM_STATE = 42
 MIN_ROWS = 500
@@ -69,7 +70,15 @@ ALGORITHM_LABELS = {
     "random_forest": "Random Forest",
     "gradient_boosting": "Gradient Boosting",
     "decision_tree": "Drzewo decyzyjne",
+    "rnn": "Sieć rekurencyjna (SimpleRNN)",
+    "birnn": "Sieć rekurencyjna dwukierunkowa (Bi-RNN)",
+    "lstm": "Sieć LSTM (jednokierunkowa)",
+    "bilstm": "Sieć Bi-LSTM (dwukierunkowa)",
+    "gru": "Sieć GRU (jednokierunkowa)",
+    "bigru": "Sieć Bi-GRU (dwukierunkowa)",
 }
+
+RECURRENT_MODELS = ("rnn", "birnn", "lstm", "bilstm", "gru", "bigru")
 
 # name -> (kind, min, max, default)
 # Wartości domyślne (ostatni element) są dostrojone losowym przeszukiwaniem na pomiarach GIOŚ
@@ -117,6 +126,36 @@ PARAM_SPECS: dict[str, dict[str, tuple[str, float, float, Any]]] = {
         "max_depth": ("int", 1, 30, 8),
         "min_samples_leaf": ("int", 1, 50, 15),
     },
+    "rnn": {
+        "hidden_size": ("int", 16, 128, 32),
+        "seq_len": ("int", 4, 48, 12),
+        "epochs": ("int", 3, 25, 8),
+    },
+    "birnn": {
+        "hidden_size": ("int", 16, 128, 32),
+        "seq_len": ("int", 4, 48, 12),
+        "epochs": ("int", 3, 25, 8),
+    },
+    "lstm": {
+        "hidden_size": ("int", 16, 128, 32),
+        "seq_len": ("int", 4, 48, 12),
+        "epochs": ("int", 3, 25, 8),
+    },
+    "bilstm": {
+        "hidden_size": ("int", 16, 128, 32),
+        "seq_len": ("int", 4, 48, 12),
+        "epochs": ("int", 3, 25, 8),
+    },
+    "gru": {
+        "hidden_size": ("int", 16, 128, 32),
+        "seq_len": ("int", 4, 48, 12),
+        "epochs": ("int", 3, 25, 8),
+    },
+    "bigru": {
+        "hidden_size": ("int", 16, 128, 32),
+        "seq_len": ("int", 4, 48, 12),
+        "epochs": ("int", 3, 25, 8),
+    },
 }
 
 
@@ -128,6 +167,12 @@ DEFAULT_MODELS = [
     "random_forest",
     "mlp",
     "decision_tree",
+    "rnn",
+    "birnn",
+    "lstm",
+    "bilstm",
+    "gru",
+    "bigru",
 ]
 
 
@@ -262,6 +307,17 @@ def build_estimator(algorithm: str, params: dict[str, Any]):
         )
     if algorithm == "gradient_boosting":
         return GradientBoostingClassifier(**params, random_state=RANDOM_STATE)
+    if algorithm in ("rnn", "birnn", "lstm", "bilstm", "gru", "bigru"):
+        bidirectional = algorithm.startswith("bi")
+        kind = algorithm[2:] if bidirectional else algorithm
+        return RecurrentClassifier(
+            kind=kind,
+            bidirectional=bidirectional,
+            hidden_size=int(params["hidden_size"]),
+            seq_len=int(params["seq_len"]),
+            epochs=int(params["epochs"]),
+            random_state=RANDOM_STATE,
+        )
     raise ValueError(f"Nieznany algorytm: {algorithm}")
 
 
@@ -635,7 +691,10 @@ def train_models(
             val_idx = np.flatnonzero(((times_train >= val_start) & (times_train <= val_end)).to_numpy())
             if len(fit_idx) < 100 or len(val_idx) < 50 or len(np.unique(y_train[fit_idx])) < 2:
                 continue
-            fold_model = _fit(clone(estimator), algorithm, X_train.iloc[fit_idx], y_train[fit_idx])
+            fold_est = clone(estimator)
+            if algorithm in RECURRENT_MODELS:
+                fold_est.epochs = max(4, int(params["epochs"]) // 2)
+            fold_model = _fit(fold_est, algorithm, X_train.iloc[fit_idx], y_train[fit_idx])
             fold_pred = fold_model.predict(X_train_no_hist.iloc[val_idx])
             cv_folds.append(
                 {

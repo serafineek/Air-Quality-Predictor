@@ -148,15 +148,23 @@ def build_index(cities, h, cutoff, gap, use_pm=True):
 class RNN(nn.Module):
     def __init__(self, kind, n_ch, n_extra, hidden=64, n_classes=3):
         super().__init__()
-        rnn_cls = nn.LSTM if kind == "lstm" else nn.GRU
-        self.rnn = rnn_cls(n_ch, hidden, batch_first=True)
+        self.bidirectional = kind.startswith("bi")
+        base_kind = kind[2:] if self.bidirectional else kind
+        rnn_map = {"rnn": nn.RNN, "lstm": nn.LSTM, "gru": nn.GRU}
+        rnn_cls = rnn_map[base_kind]
+        self.rnn = rnn_cls(n_ch, hidden, batch_first=True, bidirectional=self.bidirectional)
+        out_dim = hidden * (2 if self.bidirectional else 1)
         self.head = nn.Sequential(
-            nn.Linear(hidden + n_extra, 32), nn.ReLU(), nn.Dropout(0.1), nn.Linear(32, n_classes)
+            nn.Linear(out_dim + n_extra, 32), nn.ReLU(), nn.Dropout(0.1), nn.Linear(32, n_classes)
         )
 
     def forward(self, seq, extra):
         out, _ = self.rnn(seq)
-        last = out[:, -1]
+        if self.bidirectional:
+            half = out.shape[-1] // 2
+            last = torch.cat([out[:, -1, :half], out[:, 0, half:]], dim=1)
+        else:
+            last = out[:, -1]
         return self.head(torch.cat([last, extra], dim=1))
 
 
@@ -286,9 +294,13 @@ def main():
         results.append(run("LSTM h=1 (quick)", "lstm", cities, h=1, use_pm=True, cutoff=cutoff, gap=gap, class_weights=weights))
     else:
         scenarios = [
+            ("SimpleRNN h=1", "rnn", 1, True, weights),
+            ("Bi-RNN h=1", "birnn", 1, True, weights),
             ("LSTM h=1", "lstm", 1, True, weights),
-            ("LSTM h=1 bez wag", "lstm", 1, True, [1.0, 1.0, 1.0]),
+            ("Bi-LSTM h=1", "bilstm", 1, True, weights),
             ("GRU h=1", "gru", 1, True, weights),
+            ("Bi-GRU h=1", "bigru", 1, True, weights),
+            ("LSTM h=1 bez wag", "lstm", 1, True, [1.0, 1.0, 1.0]),
             ("LSTM h=24", "lstm", 24, True, weights),
             ("LSTM h=1 pogoda-only", "lstm", 1, False, weights),
         ]

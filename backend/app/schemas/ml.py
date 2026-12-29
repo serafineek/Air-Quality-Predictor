@@ -14,6 +14,12 @@ Algorithm = Literal[
     "random_forest",
     "gradient_boosting",
     "decision_tree",
+    "rnn",
+    "birnn",
+    "lstm",
+    "bilstm",
+    "gru",
+    "bigru",
 ]
 
 
@@ -27,7 +33,7 @@ class TrainRequest(BaseModel):
     latitude: float = Field(..., ge=-90, le=90)
     longitude: float = Field(..., ge=-180, le=180)
     # Puste = stały, dostrojony zestaw modeli (DEFAULT_MODELS).
-    models: list[ModelSpec] = Field(default_factory=list, max_length=8)
+    models: list[ModelSpec] = Field(default_factory=list, max_length=14)
 
     @field_validator("models")
     @classmethod
