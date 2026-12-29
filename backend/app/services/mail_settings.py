@@ -27,6 +27,7 @@ def load() -> dict:
     effective = bool(data["sending_enabled"]) if has_override else env_on
     return {
         "smtp_configured": settings.smtp_configured,
+        "mail_provider": settings.mail_provider,
         "env_send_enabled": env_on,
         "admin_sending_enabled": effective,
         "sending_active": settings.smtp_configured and effective,

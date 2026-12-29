@@ -16,6 +16,8 @@ services:
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173,http://localhost:6767}
       - DATABASE_URL=sqlite:///./data/air_quality.db
       - ACCESS_TOKEN_EXPIRE_MINUTES=1440
+      - ACS_CONNECTION_STRING=${ACS_CONNECTION_STRING:-}
+      - ACS_SENDER=${ACS_SENDER:-}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_USER=${SMTP_USER:-}

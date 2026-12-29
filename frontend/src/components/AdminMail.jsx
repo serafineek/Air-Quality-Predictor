@@ -38,13 +38,19 @@ function AdminMail() {
     <section className="panel notify" aria-labelledby="admin-mail-title">
       <h2 id="admin-mail-title">Wysyłka alertów (administrator)</h2>
       <p className="notify-lede">
-        Dane SMTP pobierane są z pliku <code>.env</code>. Poniżej możesz włączyć lub zatrzymać
-        wysyłkę alertów.
+        Dane poczty (Azure Communication Services lub SMTP) pobierane są ze zmiennych
+        środowiskowych. Poniżej możesz włączyć lub zatrzymać wysyłkę alertów.
       </p>
       <dl className="retrain-grid">
         <div>
-          <dt>SMTP w ENV</dt>
-          <dd>{state.smtp_configured ? 'skonfigurowane' : 'brak (SMTP_HOST, SMTP_FROM)'}</dd>
+          <dt>Poczta w ENV</dt>
+          <dd>
+            {state.mail_provider === 'azure'
+              ? 'Azure Communication Services'
+              : state.smtp_configured
+                ? 'SMTP'
+                : 'brak (ACS_* lub SMTP_*)'}
+          </dd>
         </div>
         <div>
           <dt>NOTIFY_SEND_ENABLED</dt>

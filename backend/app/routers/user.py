@@ -223,11 +223,11 @@ async def request_email_verification(current_user: User = Depends(get_current_us
     token = create_email_verify_token(current_user.id, current_user.email, current_user.token_version)
     try:
         await send_verification_email(current_user, token)
-    except OSError as exc:
-        logger.warning("SMTP error sending verification email to user %s: %s", current_user.id, exc)
+    except Exception as exc:  # noqa: BLE001 - błędy SMTP lub Azure Communication Services
+        logger.warning("Mail error sending verification email to user %s: %s", current_user.id, exc)
         raise HTTPException(
             status_code=502,
-            detail="Serwer poczty odrzucił wysyłkę. Spróbuj ponownie później.",
+            detail="Usługa poczty odrzuciła wysyłkę. Spróbuj ponownie później.",
         )
     return {"already_verified": False, "sent_to": current_user.email}
 
@@ -272,10 +272,10 @@ async def test_notification(
         raise HTTPException(status_code=400, detail=str(exc))
     except OpenMeteoError:
         raise HTTPException(status_code=502, detail="Nie udało się pobrać prognozy z Open-Meteo.")
-    except OSError as exc:
-        logger.warning("SMTP error sending test digest to user %s: %s", current_user.id, exc)
+    except Exception as exc:  # noqa: BLE001 - błędy SMTP lub Azure Communication Services
+        logger.warning("Mail error sending test digest to user %s: %s", current_user.id, exc)
         raise HTTPException(
             status_code=502,
-            detail="Serwer poczty odrzucił wysyłkę. Sprawdź konfigurację SMTP.",
+            detail="Usługa poczty odrzuciła wysyłkę. Sprawdź konfigurację ACS / SMTP.",
         )
     return {"sent_to": current_user.email}

@@ -41,7 +41,9 @@ class Settings:
     # Opcjonalny katalog statycznego frontendu (używany w jedno-kontenerowym obrazie Azure)
     STATIC_DIR: str = os.getenv("STATIC_DIR", "").strip()
 
-    # Powiadomienia e-mail (puste SMTP_HOST = wysyłka wyłączona, podgląd nadal działa)
+    # Powiadomienia e-mail: Azure Communication Services (ACS) lub klasyczne SMTP
+    ACS_CONNECTION_STRING: str = os.getenv("ACS_CONNECTION_STRING", "").strip()
+    ACS_SENDER: str = os.getenv("ACS_SENDER", "").strip()
     SMTP_HOST: str = os.getenv("SMTP_HOST", "").strip()
     SMTP_PORT: int = int(os.getenv("SMTP_PORT", "587"))
     SMTP_USER: str = os.getenv("SMTP_USER", "").strip()
@@ -100,8 +102,25 @@ class Settings:
         return {e.strip().lower() for e in self.ADMIN_EMAILS.split(",") if e.strip()}
 
     @property
-    def smtp_configured(self) -> bool:
+    def acs_configured(self) -> bool:
+        return bool(self.ACS_CONNECTION_STRING and self.ACS_SENDER)
+
+    @property
+    def smtp_direct_configured(self) -> bool:
         return bool(self.SMTP_HOST and self.SMTP_FROM)
+
+    @property
+    def smtp_configured(self) -> bool:
+        """True gdy skonfigurowano Azure Email (ACS) lub serwer SMTP."""
+        return self.acs_configured or self.smtp_direct_configured
+
+    @property
+    def mail_provider(self) -> str | None:
+        if self.acs_configured:
+            return "azure"
+        if self.smtp_direct_configured:
+            return "smtp"
+        return None
 
 
 settings = Settings()

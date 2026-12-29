@@ -247,9 +247,33 @@ async def build_digest(user: User, db) -> dict:
     }
 
 
+def _send_via_acs(to: str, digest: dict) -> None:
+    """Send email via Azure Communication Services (ACS_CONNECTION_STRING + ACS_SENDER)."""
+    from azure.communication.email import EmailClient
+
+    client = EmailClient.from_connection_string(settings.ACS_CONNECTION_STRING)
+    message = {
+        "senderAddress": settings.ACS_SENDER,
+        "recipients": {"to": [{"address": to}]},
+        "content": {
+            "subject": digest["subject"],
+            "plainText": digest["text"],
+            "html": digest["html"],
+        },
+    }
+    poller = client.begin_send(message)
+    result = poller.result(timeout=30)
+    status = result.get("status") if isinstance(result, dict) else getattr(result, "status", None)
+    if status and str(status).lower() not in ("succeeded", "queued", "running"):
+        raise OSError(f"Azure Communication Services zwróciło status: {status}")
+
+
 def send_email(to: str, digest: dict) -> None:
-    if not settings.smtp_configured:
-        raise RuntimeError("Wysyłka e-mail nie jest skonfigurowana (brak SMTP_HOST).")
+    if settings.acs_configured:
+        _send_via_acs(to, digest)
+        return
+    if not settings.smtp_direct_configured:
+        raise RuntimeError("Wysyłka e-mail nie jest skonfigurowana (brak ACS_* lub SMTP_HOST).")
     message = EmailMessage()
     message["Subject"] = digest["subject"]
     message["From"] = settings.SMTP_FROM

@@ -1,6 +1,9 @@
-# Jedno-kontenerowy obraz produkcyjny AirQ pod Azure (Container Apps / App Service for Containers)
-# Budowanie (z katalogu głównego repozytorium):
+# Jedno-kontenerowy obraz produkcyjny AirQ pod Azure (Container Apps / App Service)
+# Budowanie lokalne:
 #   docker build -f Dockerfile.azure -t airq-azure:latest .
+# Budowanie w chmurze Azure z GitHuba (z automatycznym pobraniem modeli z GitHub Release):
+#   az acr build -r <ACR> -t airq:latest -f Dockerfile.azure \
+#     --build-arg MODELS_URL=https://github.com/serafineek/Air-Quality-Predictor/releases/download/models-v1 .
 
 # Stage 1: Zbudowanie produkcyjnego frontendu (React + Vite)
 FROM node:20-alpine AS frontend-build
@@ -12,28 +15,32 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: Backend FastAPI + statyczny frontend SPA + opcjonalne wbudowane modele ML
+# Stage 2: Backend FastAPI + statyczny frontend SPA + wbudowane modele ML (non-root)
 FROM python:3.11-slim
 
+ARG MODELS_URL=""
 WORKDIR /app
 
 # libgomp wymagane przez XGBoost i LightGBM; tworzymy użytkownika nie-root (UID 10001)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --create-home appuser
+    && useradd --system --uid 10001 --create-home appuser \
+    && mkdir -p /app/bundled_models /app/data/models \
+    && chown -R appuser:appuser /app
 
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY backend/app/ ./app/
-COPY --from=frontend-build /src/frontend/dist ./static/
+COPY --chown=appuser:appuser backend/app/ ./app/
+COPY --chown=appuser:appuser --from=frontend-build /src/frontend/dist ./static/
+COPY --chown=appuser:appuser backend/bundled_models/ .azure-models* /app/bundled_models/
 
-# Wbudowane modele produkcyjne (.joblib z .azure-models/ podczas lokalnego buildu lub pusty placeholder z repo)
-RUN mkdir -p /app/bundled_models /app/data/models
-COPY backend/bundled_models/ .azure-models* /app/bundled_models/
-
-RUN chown -R appuser:appuser /app
+# Jeśli podczas buildu w chmurze podano MODELS_URL (np. GitHub Release), pobierz modele ML bez lokalnego uploadu
+RUN if [ -n "$MODELS_URL" ]; then \
+      python -c "import os, urllib.request; base=os.environ['MODELS_URL'].rstrip('/'); [urllib.request.urlretrieve(f'{base}/{f}', f'/app/bundled_models/{f}') for f in ('daily_ensemble.joblib', 'hourly_nowcast.joblib')]" \
+      && chown -R appuser:appuser /app/bundled_models; \
+    fi
 
 ENV ENV=production \
     PORT=8080 \
