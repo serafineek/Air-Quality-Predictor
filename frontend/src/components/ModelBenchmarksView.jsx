@@ -76,6 +76,7 @@ function ModelBenchmarksView() {
                         <td>
                           {row.model}
                           {row.production && <span className="tag">produkcja</span>}
+                          {row.note && <div className="muted" style={{ fontSize: '0.82rem', fontWeight: 400 }}>{row.note}</div>}
                         </td>
                         <MetricCells row={row} />
                       </tr>
@@ -85,6 +86,13 @@ function ModelBenchmarksView() {
               </div>
             </section>
           ))}
+
+      {data && !loading && (
+        <p className="footnote">
+          Miasta w zbiorze testowym 2024: {(data.training_pool?.cities ?? []).join(', ')}.{' '}
+          {data.protocol_daily}
+        </p>
+      )}
     </div>
   );
 }

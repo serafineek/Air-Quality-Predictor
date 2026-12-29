@@ -1,8 +1,12 @@
 // Pobieranie danych jako plik CSV (separator średnik i BOM, żeby Excel poprawnie czytał polskie znaki).
 function cell(value) {
   if (value == null) return '';
-  const text = typeof value === 'number' ? String(value).replace('.', ',') : String(value);
-  return /[;"\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  let text = typeof value === 'number' ? String(value).replace('.', ',') : String(value);
+  // Neutralizacja formuł arkuszowych (CSV injection) w polach tekstowych
+  if (typeof value === 'string' && /^[\s]*[=+\-@\t\r\n]/.test(text)) {
+    text = `'${text}`;
+  }
+  return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function downloadCsv(filename, headers, rows) {

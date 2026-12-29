@@ -10,6 +10,7 @@ function CitySearch({ onSelectCity, placeholder = 'Wyszukaj miejscowość (np. K
   const [isOpen, setIsOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const wrapperRef = useRef(null);
+  const skipNextFetchRef = useRef(false);
 
   // Close suggestions when clicking outside
   useEffect(() => {
@@ -24,35 +25,47 @@ function CitySearch({ onSelectCity, placeholder = 'Wyszukaj miejscowość (np. K
 
   // Debounced search query
   useEffect(() => {
+    if (skipNextFetchRef.current) {
+      skipNextFetchRef.current = false;
+      return undefined;
+    }
     const trimmed = query.trim();
     if (trimmed.length < 2) {
       setSuggestions([]);
       setLoading(false);
-      return;
+      return undefined;
     }
 
+    let cancelled = false;
     setLoading(true);
     const timeoutId = setTimeout(async () => {
       try {
         const response = await api.get('/geo/cities', {
           params: { q: trimmed, count: 6 },
         });
+        if (cancelled) return;
         setSuggestions(response.data || []);
         setIsOpen(true);
         setSelectedIndex(-1);
       } catch (err) {
+        if (cancelled) return;
         console.error('Błąd pobierania podpowiedzi miast:', err);
         setSuggestions([]);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }, 280);
 
-    return () => clearTimeout(timeoutId);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+    };
   }, [query]);
 
   const handleSelect = (city) => {
+    skipNextFetchRef.current = true;
     setQuery(city.name);
+    setSuggestions([]);
     setIsOpen(false);
     if (onSelectCity) {
       onSelectCity(city);

@@ -32,6 +32,7 @@ function Dashboard() {
   // Dane na żywo dla aktywnej lokalizacji
   useEffect(() => {
     let cancelled = false;
+    setAir(null);
     setAirLoading(true);
     setAirError('');
     api
@@ -97,7 +98,7 @@ function Dashboard() {
                   Ustaw jako domyślną
                 </button>
               )}
-              {isOverridden && hasSaved && (
+              {isOverridden && hasSaved && !isSaved && (
                 <button type="button" className="link-btn" onClick={resetLocation}>
                   Wróć do domyślnej
                 </button>
@@ -129,6 +130,10 @@ function Dashboard() {
                     {LEVELS[level.key].advice}
                   </p>
                   <AirScale value={air.pm2_5} thresholds={air.thresholds} />
+                  <p className="footnote scale-note">
+                    Skala wg dobowych progów WHO (≤15 µg/m³) i US EPA (&gt;35 µg/m³), zastosowanych tu
+                    także do odczytów godzinowych — surowsza niż indeks GIOŚ.
+                  </p>
                 </>
               ) : (
                 <p className="reading-line">
@@ -136,7 +141,14 @@ function Dashboard() {
                 </p>
               )}
               <p className="timestamp">
-                {formatApiTime(air.time)} · {air.station ? 'GIOŚ' : air.source || 'Open-Meteo'}
+                {formatApiTime(air.time)} ·{' '}
+                {air.station
+                  ? `GIOŚ: ${air.station}${
+                      air.station_distance_km != null
+                        ? ` (${formatNumber(air.station_distance_km, 1)} km)`
+                        : ''
+                    }`
+                  : 'Model CAMS (brak aktualnego pomiaru GIOŚ w promieniu 40 km)'}
               </p>
             </section>
           )}
@@ -149,7 +161,7 @@ function Dashboard() {
         <>
           <section className="ledger-grid">
             <div>
-              <h2>Pyły</h2>
+              <h2>Zanieczyszczenia</h2>
               <dl className="ledger">
                 <div className="ledger-row">
                   <dt>PM2.5</dt>
@@ -175,7 +187,7 @@ function Dashboard() {
                   </div>
                 )}
                 <div className="ledger-row">
-                  <dt>Europejski indeks AQI</dt>
+                  <dt>Europejski indeks AQI (CAMS)</dt>
                   <dd>{formatNumber(air.european_aqi, 0)}</dd>
                 </div>
               </dl>

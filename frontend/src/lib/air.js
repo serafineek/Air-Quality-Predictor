@@ -11,7 +11,7 @@ export const LEVELS = {
   },
   hazardous: {
     label: 'Niebezpieczny',
-    advice: 'Lepiej zostań w domu, zwłaszcza dzieci i seniorzy.',
+    advice: 'Przekroczony próg dobowy US EPA (35 µg/m³). Ogranicz długi wysiłek na zewnątrz, zwłaszcza osoby wrażliwe.',
   },
 };
 
@@ -28,7 +28,7 @@ export const FEATURES = [
 // Pola opcjonalne: jeśli puste, model użyje typowej wartości z danych uczących.
 export const OPTIONAL_FEATURES = [
   { key: 'wind_direction', label: 'Kierunek wiatru', unit: '°', step: 1, min: 0, max: 360 },
-  { key: 'precipitation', label: 'Opady', unit: 'mm/h', step: 0.1, min: 0, max: 500 },
+  { key: 'precipitation', label: 'Opady', unit: 'mm', step: 0.1, min: 0, max: 500 },
   { key: 'cloud_cover', label: 'Zachmurzenie', unit: '%', step: 1, min: 0, max: 100 },
 ];
 
@@ -43,6 +43,9 @@ export const IMPORTANCE_LABELS = {
   precipitation: 'Opady',
   cloud_cover: 'Zachmurzenie',
   season: 'Pora doby i roku',
+  history: 'Stężenia z poprzednich dni',
+  mixing: 'Warstwa mieszania i słońce',
+  location: 'Lokalizacja',
 };
 
 export const ALGORITHMS = [
@@ -123,7 +126,7 @@ export const ALGORITHMS = [
   {
     key: 'decision_tree',
     group: 'baseline',
-    label: 'Decision Tree',
+    label: 'Drzewo decyzyjne',
     hint: 'Pojedyncze drzewo. Najprostszy model, pokazuje, ile zyskują mocniejsze.',
     params: [{ key: 'max_depth', label: 'Głębokość', defaultValue: 6, min: 1, max: 30 }],
   },
@@ -172,6 +175,13 @@ export function formatFixed(value, digits = 3) {
 export function formatPercent(fraction, digits = 0) {
   if (fraction === null || fraction === undefined || Number.isNaN(Number(fraction))) return '—';
   return `${formatNumber(Number(fraction) * 100, digits)}%`;
+}
+
+export function formatConfidence(fraction) {
+  if (fraction === null || fraction === undefined || Number.isNaN(Number(fraction))) return '—';
+  const n = Number(fraction);
+  if (n >= 0.995) return '>99%';
+  return formatPercent(n, 0);
 }
 
 export function formatCoord(lat, lon) {

@@ -24,7 +24,7 @@ function AdminMail() {
     try {
       const { data } = await api.put('/admin/mail', { sending_enabled: enabled });
       setState(data);
-      toast.success(enabled ? 'Wysyłka alertów włączona.' : 'Wysyłka alertów wyłączona.');
+      toast.success(data.sending_active ? 'Wysyłka alertów włączona.' : 'Wysyłka alertów wyłączona.');
     } catch (err) {
       toast.error(apiError(err, 'Nie udało się zapisać ustawienia.'));
     } finally {

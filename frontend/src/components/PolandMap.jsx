@@ -5,7 +5,7 @@ import 'leaflet/dist/leaflet.css';
 import api from '../api/axios';
 import LoadingSpinner from './LoadingSpinner';
 import wojewodztwa from '../assets/wojewodztwa.json';
-import { LEVELS, LEVEL_KEYS, apiError, formatNumber } from '../lib/air';
+import { LEVELS, LEVEL_KEYS, apiError, formatApiTime, formatNumber } from '../lib/air';
 import '../styles/PolandMap.css';
 
 const POLAND_BOUNDS = L.geoJSON(wojewodztwa).getBounds();
@@ -31,7 +31,13 @@ const LABEL_SIDE = {
 };
 
 const escapeHtml = (text) =>
-  String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  String(text).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[c]);
 
 const val = (v) => (v == null ? '–' : formatNumber(v, 0));
 
@@ -119,12 +125,13 @@ function PolandMap({ location, onSelectCity }) {
   const onEachFeature = (feature, layer) => {
     const region = byName[feature.properties.nazwa];
     if (!region) return;
+    const src = region.measured ? 'GIOŚ' : 'CAMS';
     const value =
       region.pm2_5 != null
-        ? `${formatNumber(region.pm2_5)} µg/m³, ${region.level.label}`
+        ? `${formatNumber(region.pm2_5)} µg/m³, ${escapeHtml(region.level.label)} (${src})`
         : 'brak odczytu';
     layer.bindTooltip(
-      `<strong>${feature.properties.nazwa}</strong><br/>${region.city}: ${value}`,
+      `<strong>${escapeHtml(feature.properties.nazwa)}</strong><br/>${escapeHtml(region.city)}: ${value}`,
       { sticky: true, className: 'region-tip' }
     );
     layer.on('click', () =>
@@ -137,7 +144,9 @@ function PolandMap({ location, onSelectCity }) {
   };
 
   // Klucz wymusza przerysowanie warstwy po nadejściu nowych odczytów.
-  const layerKey = (data?.regions ?? []).map((r) => r.level?.key ?? '-').join('');
+  const layerKey = (data?.regions ?? [])
+    .map((r) => `${r.level?.key ?? '-'}:${r.pm2_5 ?? '-'}`)
+    .join('|');
 
   return (
     <aside className="poland-map" aria-labelledby="poland-map-title">
@@ -177,7 +186,7 @@ function PolandMap({ location, onSelectCity }) {
               key={`${region.city}-${region.pm2_5}-${region.pm10}-${location?.name === region.city}`}
               position={[region.latitude, region.longitude]}
               icon={cityIcon(region, location?.name === region.city)}
-              title={`${region.city}: PM2.5 ${val(region.pm2_5)}, PM10 ${val(region.pm10)}, NO₂ ${val(region.no2)}, O₃ ${val(region.o3)}, AQI ${val(region.aqi)}`}
+              title={`${region.city} (${region.measured ? 'GIOŚ' : 'CAMS'}): PM2.5 ${val(region.pm2_5)} µg/m³, PM10 ${val(region.pm10)} µg/m³, NO₂ ${val(region.no2)} µg/m³, O₃ ${val(region.o3)} µg/m³, AQI ${val(region.aqi)}`}
               zIndexOffset={location?.name === region.city ? 500 : 0}
               eventHandlers={{
                 click: () =>
@@ -223,7 +232,11 @@ function PolandMap({ location, onSelectCity }) {
         </li>
       </ul>
 
-      {data?.source && <p className="map-source">Źródło: {data.source}.</p>}
+      {data?.source && (
+        <p className="map-source">
+          {data.time ? `${formatApiTime(data.time)} · ` : ''}Źródło: {data.source} (µg/m³).
+        </p>
+      )}
 
       {data && (
         <ul className="visually-hidden">

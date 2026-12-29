@@ -6,6 +6,7 @@ import {
   LEVEL_KEYS,
   LEVELS,
   apiError,
+  formatConfidence,
   formatNumber,
   formatPercent,
   shortDate,
@@ -16,9 +17,18 @@ import '../styles/ForecastStrip.css';
 
 const FORECAST_DAY_COUNT = 5;
 
-function dayName(date, index) {
-  if (index === 0) return 'Dziś';
-  if (index === 1) return 'Jutro';
+function localIsoDate(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function dayName(date) {
+  if (date === localIsoDate(0)) return 'Dziś';
+  if (date === localIsoDate(1)) return 'Jutro';
   return weekdayName(date);
 }
 
@@ -28,9 +38,12 @@ function hourLabel(iso) {
 
 function ShortTermStrip({ items }) {
   if (!items?.length) return null;
+  const baseHour = hourLabel(items[0]?.base_time);
   return (
-    <div className="short-term-wrap" aria-label="Prognoza krótkoterminowa na najbliższe godziny">
-      <h3 className="short-term-title">Najbliższe godziny</h3>
+    <div className="short-term-wrap" aria-label="Prognoza godzinowa na najbliższe godziny">
+      <h3 className="short-term-title">
+        Najbliższe godziny (odczyt godzinowy{baseHour ? `, bazowy pomiar ${baseHour}` : ''})
+      </h3>
       <ul className="short-term-grid">
         {items.map((item) => {
           const { model } = item;
@@ -51,7 +64,7 @@ function ShortTermStrip({ items }) {
                   />
                 ))}
               </div>
-              <p className="day-caption">Pewność: {formatPercent(prob, 0)}</p>
+              <p className="day-caption">Pewność: {formatConfidence(prob)}</p>
             </li>
           );
         })}
@@ -60,16 +73,18 @@ function ShortTermStrip({ items }) {
   );
 }
 
-function DayCard({ day, index }) {
+function DayCard({ day }) {
   const level = day.model
     ? { key: day.model.predicted_key, label: day.model.predicted_class }
-    : null;
-  const classProb = level ? day.model.probabilities[level.label] : null;
+    : day.cams_level
+      ? { key: day.cams_level.key, label: day.cams_level.label }
+      : null;
+  const classProb = day.model ? day.model.probabilities[day.model.predicted_class] : null;
 
   return (
     <li className="day-card" data-level={level?.key}>
       <div>
-        <h3 className="day-name">{dayName(day.date, index)}</h3>
+        <h3 className="day-name">{dayName(day.date)}</h3>
         <p className="day-date num">{shortDate(day.date)}</p>
       </div>
 
@@ -81,7 +96,7 @@ function DayCard({ day, index }) {
       </div>
 
       <div className="day-air">
-        {level ? (
+        {day.model ? (
           <>
             <p className="day-level">{level.label}</p>
             <div
@@ -100,7 +115,14 @@ function DayCard({ day, index }) {
                 />
               ))}
             </div>
-            <p className="day-caption">Pewność: {formatPercent(classProb, 0)}</p>
+            <p className="day-caption">Pewność: {formatConfidence(classProb)}</p>
+          </>
+        ) : day.cams_level ? (
+          <>
+            <p className="day-level">{day.cams_level.label}</p>
+            <p className="day-caption">
+              CAMS{day.cams_pm2_5 != null ? ` (~${formatNumber(day.cams_pm2_5, 0)} µg/m³)` : ''}
+            </p>
           </>
         ) : (
           <p className="day-level is-empty">—</p>
@@ -141,6 +163,7 @@ function ForecastStrip({ latitude, longitude }) {
 
   useEffect(() => {
     let cancelled = false;
+    setData(null);
     setLoading(true);
     setError('');
     api
@@ -207,7 +230,7 @@ function ForecastStrip({ latitude, longitude }) {
       <ShortTermStrip items={shortTerm} />
 
       <div className="forecast-head">
-        <h2 id="forecast-title">Prognoza — 5 dni</h2>
+        <h2 id="forecast-title">Prognoza dobowa — 5 dni</h2>
 
         {days.length > 0 && (
           <div className="forecast-nav">
@@ -259,8 +282,8 @@ function ForecastStrip({ latitude, longitude }) {
           onPointerLeave={endDrag}
           onPointerCancel={endDrag}
         >
-          {days.map((day, index) => (
-            <DayCard key={day.date} day={day} index={index} />
+          {days.map((day) => (
+            <DayCard key={day.date} day={day} />
           ))}
         </ul>
       )}

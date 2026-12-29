@@ -49,8 +49,8 @@ function Footer() {
 
         <div className="footer-bottom">
           <p className="footer-credits">
-            Dane: GIOŚ (pomiary PM2.5), Open-Meteo ERA5 (pogoda), CAMS (analiza zanieczyszczeń).
-            Mapa: OpenStreetMap.
+            Dane: GIOŚ (pomiary PM2.5, PM10, NO₂), Open-Meteo (prognoza pogody i archiwum ERA5),
+            CAMS (prognoza i analiza zanieczyszczeń). Mapa: OpenStreetMap.
           </p>
           <button
             type="button"

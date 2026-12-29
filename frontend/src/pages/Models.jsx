@@ -32,6 +32,7 @@ const PARAM_LABELS = {
   n_estimators: 'drzew',
   num_leaves: 'liści',
   subsample: 'próbkowanie',
+  colsample_bytree: 'cechy drzewa',
   max_depth: 'głębokość',
   min_samples_leaf: 'min. liść',
   learning_rate: 'tempo',
@@ -118,8 +119,30 @@ function Models() {
     if (activeTab !== 'train') return undefined;
     loadBatch();
     loadRetrain();
+    if (job?.status === 'running' && job?.job_id) {
+      poll(job.job_id);
+    }
     return () => clearInterval(timer.current);
   }, [activeTab]);
+
+  // Odpytywanie o zakończenie ręcznego douczania, żeby przycisk nie wisiał na „Douczanie trwa…”.
+  useEffect(() => {
+    if (activeTab !== 'train' || !retrain?.running) return undefined;
+    const id = setInterval(async () => {
+      try {
+        const res = await api.get('/ml/retraining');
+        setRetrain(res.data);
+        if (!res.data?.running) {
+          clearInterval(id);
+          await loadBatch();
+          if (res.data?.message) toast.info(res.data.message);
+        }
+      } catch {
+        clearInterval(id);
+      }
+    }, 3000);
+    return () => clearInterval(id);
+  }, [activeTab, retrain?.running]);
 
   const poll = (jobId) => {
     clearInterval(timer.current);
@@ -255,6 +278,11 @@ function Models() {
         <div className="fixed-set">
           <h2>Zestaw algorytmów</h2>
           <p className="muted">{fixedModels.map((a) => a.label).join(', ')}.</p>
+          <p className="footnote">
+            Trening aktualizuje model używany w zakładkach Analiza i Pliki CSV (prognoza na stronie
+            głównej korzysta z oddzielnych pakietów produkcyjnych). Źródło Open-Meteo uczy się na
+            danych modelu CAMS.
+          </p>
         </div>
 
         {error && (
@@ -286,7 +314,7 @@ function Models() {
         <section className="panel retrain-panel" aria-labelledby="retrain-title">
           <h2 id="retrain-title">Automatyczne douczanie</h2>
           <dl className="retrain-grid">
-            <div><dt>Zbiór uczący</dt><dd className="num">{retrain.base_rows.toLocaleString('pl-PL')} godz. do {retrain.base_until}</dd></div>
+            <div><dt>Zbiór uczący</dt><dd className="num">{retrain.base_rows.toLocaleString('pl-PL')} godz. do {formatDate(retrain.base_until)}</dd></div>
             <div><dt>Miasta</dt><dd>{retrain.cities.join(', ') || 'brak współrzędnych w pliku'}</dd></div>
             <div><dt>Nowe pomiary</dt><dd className="num">{retrain.new_hours} godz. (co {retrain.every_days} dni)</dd></div>
             <div><dt>Ostatnie douczanie</dt><dd>{retrain.last_retrain ? new Date(`${retrain.last_retrain}Z`).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : 'brak'}</dd></div>
@@ -330,7 +358,7 @@ function Models() {
                 <dd className="num">{formatFixed(best.metrics.auc, 2)}</dd>
               </div>
               <div>
-                <dt>Trafność (dni 3–10)</dt>
+                <dt>Trafność (sama pogoda, test godzinowy)</dt>
                 <dd className="num">{formatPercent(best.metrics.accuracy)}</dd>
                 {ds.baseline_accuracy != null && (
                   <small>baseline: {formatPercent(ds.baseline_accuracy)}</small>

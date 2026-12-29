@@ -16,7 +16,7 @@ export function LocationProvider({ children }) {
 
   useEffect(() => {
     setOverride(null);
-  }, [user?.id]);
+  }, [user?.id, user?.city, user?.city_latitude, user?.city_longitude]);
 
   const saved = useMemo(() => {
     if (!user?.city || user.city_latitude == null || user.city_longitude == null) return null;

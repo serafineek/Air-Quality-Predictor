@@ -11,7 +11,7 @@ function Register() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const { register, login } = useAuth();
+  const { register } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -22,16 +22,23 @@ function Register() {
       setError('Wypełnij wszystkie pola.');
       return;
     }
+    if (username.trim().length < 3) {
+      setError('Nazwa użytkownika musi mieć co najmniej 3 znaki.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Podaj poprawny adres e-mail.');
+      return;
+    }
 
-    if (password.length < 6) {
-      setError('Hasło musi mieć co najmniej 6 znaków.');
+    if (password.length < 8) {
+      setError('Hasło musi mieć co najmniej 8 znaków.');
       return;
     }
 
     setSubmitting(true);
     try {
-      await register(username, email, password);
-      await login(email, password);
+      await register(username.trim(), email.trim(), password);
       toast.success('Konto utworzone. Ustaw miasto i powiadomienia.');
       navigate('/profile');
     } catch (err) {
@@ -48,7 +55,8 @@ function Register() {
     <div className="page page-narrow auth">
       <h1>Utwórz konto</h1>
       <p className="lede">
-        Konto pozwala zapisać domyślną miejscowość i trzymać wytrenowane modele pod ręką.
+        Konto pozwala zapisać domyślną miejscowość i włączyć codzienne powiadomienia e-mail z
+        prognozą jakości powietrza.
       </p>
 
       <form className="stack" onSubmit={handleSubmit} noValidate>
@@ -94,7 +102,7 @@ function Register() {
             disabled={submitting}
             autoComplete="new-password"
           />
-          <span className="field-hint">Co najmniej 6 znaków.</span>
+          <span className="field-hint">Co najmniej 8 znaków (maks. 72 znaki).</span>
         </div>
 
         <button type="submit" className="btn" disabled={submitting}>

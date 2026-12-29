@@ -205,8 +205,9 @@ function Analysis({ embedded = false }) {
                 ))}
               </select>
               <span className="field-hint">
-                Wytrenowane dla {batch.city || 'wskazanego punktu'}, dane z{' '}
-                {formatDate(batch.dataset.period_start)} do {formatDate(batch.dataset.period_end)}.
+                Wytrenowane dla: {batch.city || 'wskazanego punktu'} ({formatDate(batch.dataset.period_start)} –{' '}
+                {formatDate(batch.dataset.period_end)}). Klasyfikacja używa bieżącej daty i godziny
+                (czas polski) oraz medianowych współrzędnych ze zbioru uczącego.
               </span>
             </div>
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
+import { apiError } from '../lib/air';
 import '../styles/Auth.css';
 
 function Login() {
@@ -20,18 +21,21 @@ function Login() {
       setError('Wpisz adres e-mail i hasło.');
       return;
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Podaj poprawny adres e-mail.');
+      return;
+    }
 
     setSubmitting(true);
     try {
-      await login(email, password);
+      await login(email.trim(), password);
       toast.success('Zalogowano.');
       navigate('/dashboard');
     } catch (err) {
-      const msg =
-        err.response?.data?.detail ||
+      setError(
         err.response?.data?.message ||
-        'Nie udało się zalogować. Spróbuj ponownie.';
-      setError(typeof msg === 'string' ? msg : JSON.stringify(msg));
+          apiError(err, 'Nie udało się zalogować. Spróbuj ponownie.')
+      );
     } finally {
       setSubmitting(false);
     }

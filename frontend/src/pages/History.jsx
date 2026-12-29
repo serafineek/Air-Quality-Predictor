@@ -66,8 +66,10 @@ function History() {
       ]
     : [];
 
-  const worst = [...yearList].sort((a, b) => b.mean - a.mean)[0];
-  const best = [...yearList].sort((a, b) => a.mean - b.mean)[0];
+  const fullYears = yearList.filter((y) => y.days >= 300);
+  const rankPool = fullYears.length >= 2 ? fullYears : yearList;
+  const worst = [...rankPool].sort((a, b) => b.mean - a.mean)[0];
+  const best = [...rankPool].sort((a, b) => a.mean - b.mean)[0];
 
   return (
     <div className="page">
@@ -137,9 +139,12 @@ function History() {
               <p className="insight-summary">
                 {data.source && (
                   <>
-                    <strong>{data.source.city}</strong> ({data.source.pm2_5_source},{' '}
-                    {formatNumber(data.n_rows, 0)} godz. · {formatDate(data.period_start)} –{' '}
-                    {formatDate(data.period_end)}).{' '}
+                    <strong>{data.source.city}</strong>
+                    {data.source.city !== location.name && data.source.distance_km != null
+                      ? ` (${formatNumber(data.source.distance_km, 0)} km od ${location.name})`
+                      : ''}{' '}
+                    ({data.source.pm2_5_source}, {formatNumber(data.n_hours, 0)} godz. ·{' '}
+                    {formatDate(data.period_start)} – {formatDate(data.period_end)}).{' '}
                   </>
                 )}
                 {worst && best && worst.year !== best.year && (
@@ -152,7 +157,7 @@ function History() {
                   <>
                     Zmiana {data.trend.from_year}–{data.trend.to_year}:{' '}
                     <strong>
-                      {data.trend.change_pct > 0 ? '+' : '−'}
+                      {data.trend.change_pct > 0 ? '+' : data.trend.change_pct < 0 ? '−' : ''}
                       {formatNumber(Math.abs(data.trend.change_pct))}%
                     </strong>
                     .

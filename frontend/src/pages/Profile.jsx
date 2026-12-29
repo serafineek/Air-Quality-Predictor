@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
 import CitySearch from '../components/CitySearch';
@@ -8,19 +8,34 @@ import PasswordForm from '../components/PasswordForm';
 import AdminMail from '../components/AdminMail';
 import Notifications from '../components/Notifications';
 import api from '../api/axios';
-import { formatCoord } from '../lib/air';
+import { apiError, formatCoord } from '../lib/air';
 import '../styles/Profile.css';
 
 function Profile() {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, logout } = useAuth();
+  const navigate = useNavigate();
   const [selectedCity, setSelectedCity] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const reverseRequestId = useRef(0);
   const { hash } = useLocation();
 
-  // Link z menu (/profile#haslo) przewija do formularza zmiany hasła.
+  // Link z menu (/profile#haslo) przewija do formularza zmiany hasła (również po załadowaniu paneli nad nim).
   useEffect(() => {
-    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth' });
+    if (!hash) return undefined;
+    const id = hash.slice(1);
+    const scroll = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    scroll();
+    const layout = document.querySelector('.profile-layout');
+    if (!layout || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(scroll);
+    observer.observe(layout);
+    const stop = window.setTimeout(() => observer.disconnect(), 1500);
+    return () => {
+      window.clearTimeout(stop);
+      observer.disconnect();
+    };
   }, [hash]);
 
   useEffect(() => {
@@ -31,8 +46,10 @@ function Profile() {
         longitude: user.city_longitude,
         source: 'saved',
       });
+    } else {
+      setSelectedCity(null);
     }
-  }, [user]);
+  }, [user?.city, user?.city_latitude, user?.city_longitude]);
 
   const handleCitySelect = (city) => {
     reverseRequestId.current += 1; // unieważnia ewentualne trwające zapytanie o nazwę punktu
@@ -105,6 +122,22 @@ function Profile() {
     }
   };
 
+  const handleDeleteAccount = async (e) => {
+    e.preventDefault();
+    if (!deletePassword) return;
+    setDeleting(true);
+    try {
+      await api.delete('/user/account', { data: { password: deletePassword } });
+      logout();
+      toast.info('Konto zostało usunięte.');
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      toast.error(apiError(err, 'Nie udało się usunąć konta.'));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const joined = user?.created_at
     ? new Date(user.created_at).toLocaleDateString('pl-PL', {
         year: 'numeric',
@@ -148,6 +181,34 @@ function Profile() {
             Zmiana hasła
           </h2>
           <PasswordForm />
+
+          <details className="account-delete">
+            <summary>Usuń konto</summary>
+            <form onSubmit={handleDeleteAccount} className="account-delete-form">
+              <p className="muted">
+                Konto, zapisana miejscowość i ustawienia powiadomień zostaną trwale usunięte.
+              </p>
+              <div className="field">
+                <label htmlFor="delete-password">Potwierdź hasłem</label>
+                <input
+                  id="delete-password"
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                  disabled={deleting}
+                />
+              </div>
+              <button
+                type="submit"
+                className="btn btn-danger btn-small"
+                disabled={deleting || !deletePassword}
+              >
+                {deleting ? 'Usuwanie…' : 'Usuń konto na stałe'}
+              </button>
+            </form>
+          </details>
         </section>
 
         <section className="panel">

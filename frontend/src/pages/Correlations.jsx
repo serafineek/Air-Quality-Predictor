@@ -4,7 +4,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import { ColumnChart, Heatmap, ScatterChart } from '../components/Charts';
 import { useActiveLocation } from '../context/LocationContext';
 import api from '../api/axios';
-import { apiError, formatNumber, formatPercent } from '../lib/air';
+import { apiError, formatDate, formatNumber } from '../lib/air';
 import '../styles/Insights.css';
 
 function strength(value) {
@@ -71,6 +71,16 @@ function Correlations({ embedded = false }) {
 
       {data && !loading && (
         <div className="insight-body">
+          {data.source && (
+            <p className="insight-summary">
+              Dane z bazy dla stacji <strong>{data.source.city}</strong>
+              {data.source.city !== location.name && data.source.distance_km != null
+                ? ` (${formatNumber(data.source.distance_km, 0)} km od ${location.name})`
+                : ''}{' '}
+              · {formatNumber(data.n_hours, 0)} godz. ({formatDate(data.source.period_start)} –{' '}
+              {formatDate(data.source.period_end)}).
+            </p>
+          )}
           <section className="insight-section">
             <h2>Korelacja z PM2.5</h2>
             <div className="table-scroll">
@@ -149,7 +159,7 @@ function Correlations({ embedded = false }) {
           </div>
 
           <section className="insight-section">
-            <h2>Godziny powyżej 35 µg/m³</h2>
+            <h2>Godziny powyżej 35 µg/m³ według wiatru (km/h)</h2>
             <ColumnChart
               items={data.by_wind.map((b) => ({
                 label: b.bin,
@@ -157,8 +167,8 @@ function Correlations({ embedded = false }) {
                 color: 'var(--red)',
               }))}
               valueFormat={(v) => `${formatNumber(v, 0)}%`}
-              yLabel="% godzin"
-              ariaLabel="Udział godzin powyżej progu"
+              yLabel="% godzin przy danym wietrze (km/h)"
+              ariaLabel="Udział godzin powyżej 35 µg/m³ według prędkości wiatru"
             />
           </section>
 

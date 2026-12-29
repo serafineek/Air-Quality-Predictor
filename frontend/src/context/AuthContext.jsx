@@ -8,18 +8,29 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // On mount, restore session from localStorage
+  // On mount, restore session from localStorage and listen for 401 invalidation
   useEffect(() => {
+    const onUnauthorized = () => {
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('airq:unauthorized', onUnauthorized);
+
     const storedToken = localStorage.getItem('token');
     const storedUser = localStorage.getItem('user');
+    let parsedUser = null;
     if (storedToken && storedUser) {
-      setToken(storedToken);
       try {
-        setUser(JSON.parse(storedUser));
+        parsedUser = JSON.parse(storedUser);
       } catch {
         localStorage.removeItem('user');
+        localStorage.removeItem('token');
       }
-      // Rola mogła się zmienić od ostatniego logowania, więc odświeżamy profil.
+    }
+    if (storedToken && parsedUser) {
+      setToken(storedToken);
+      setUser(parsedUser);
+      // Rola lub weryfikacja mogły się zmienić od ostatniego logowania, więc odświeżamy profil.
       api
         .get('/user/profile')
         .then((res) => {
@@ -32,6 +43,7 @@ export function AuthProvider({ children }) {
         .catch(() => {});
     }
     setLoading(false);
+    return () => window.removeEventListener('airq:unauthorized', onUnauthorized);
   }, []);
 
   const login = useCallback(async (email, password) => {
@@ -51,14 +63,31 @@ export function AuthProvider({ children }) {
       email,
       password,
     });
+    const { access_token, user: userData } = response.data || {};
+    if (access_token && userData) {
+      localStorage.setItem('token', access_token);
+      localStorage.setItem('user', JSON.stringify(userData));
+      setToken(access_token);
+      setUser(userData);
+    }
     return response.data;
   }, []);
 
   const logout = useCallback(() => {
+    // Best-effort unieważnienie token_version na serwerze, potem czyszczenie lokalnej sesji.
+    if (localStorage.getItem('token')) {
+      api.post('/auth/logout').catch(() => {});
+    }
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setToken(null);
     setUser(null);
+  }, []);
+
+  const setAccessToken = useCallback((nextToken) => {
+    if (!nextToken) return;
+    localStorage.setItem('token', nextToken);
+    setToken(nextToken);
   }, []);
 
   const updateUser = useCallback((updatedUserData) => {
@@ -77,6 +106,7 @@ export function AuthProvider({ children }) {
     register,
     logout,
     updateUser,
+    setAccessToken,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

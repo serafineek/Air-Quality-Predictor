@@ -8,6 +8,7 @@ import Profile from './pages/Profile';
 import Models from './pages/Models';
 import History from './pages/History';
 import Statistics from './pages/Statistics';
+import VerifyEmail from './pages/VerifyEmail';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -41,6 +42,7 @@ function App() {
             path="/register"
             element={token ? <Navigate to="/dashboard" replace /> : <Register />}
           />
+          <Route path="/verify-email" element={<VerifyEmail />} />
           <Route
             path="/dashboard"
             element={<Dashboard />}

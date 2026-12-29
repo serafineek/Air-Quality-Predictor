@@ -82,7 +82,8 @@ function Csv({ embedded = false }) {
         <p className="footnote">
           Kolumny: <code>temperature</code>, <code>humidity</code>, <code>wind_speed</code>,{' '}
           <code>pressure</code> (opcjonalnie <code>time</code>, <code>wind_direction</code>,{' '}
-          <code>precipitation</code>, <code>cloud_cover</code>). Maks. 5000 wierszy.
+          <code>precipitation</code>, <code>cloud_cover</code>). Gdy brak <code>time</code>, używany
+          jest bieżący czas polski (sezon grzewczy i pora doby). Maks. 5000 wierszy.
         </p>
         <div className="train-actions">
           <button type="submit" className="btn" disabled={busy || !file}>

@@ -43,3 +43,43 @@
 .password-form .btn {
   align-self: flex-start;
 }
+
+.account-delete {
+  margin-top: 2.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--rule);
+}
+
+.account-delete summary {
+  cursor: pointer;
+  font-size: 0.92rem;
+  color: var(--ink-3);
+}
+
+.account-delete summary:hover {
+  color: var(--red);
+}
+
+.account-delete-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  margin-top: 0.9rem;
+  max-width: 24rem;
+}
+
+.account-delete-form .btn {
+  align-self: flex-start;
+}
+
+.btn-danger {
+  color: var(--red);
+  background: transparent;
+  border-color: var(--red);
+}
+
+.btn-danger:hover {
+  color: #fff;
+  background: var(--red);
+  opacity: 1;
+}

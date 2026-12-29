@@ -26,6 +26,8 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+const PUBLIC_PATHS = new Set(['/', '/dashboard', '/login', '/register', '/verify-email']);
+
 // Response interceptor – handle 401
 api.interceptors.response.use(
   (response) => response,
@@ -33,9 +35,9 @@ api.interceptors.response.use(
     if (error.response && error.response.status === 401) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      // Only redirect if we're not already on auth pages
+      window.dispatchEvent(new Event('airq:unauthorized'));
       const path = window.location.pathname;
-      if (path !== '/login' && path !== '/register') {
+      if (!PUBLIC_PATHS.has(path)) {
         window.location.href = '/login';
       }
     }

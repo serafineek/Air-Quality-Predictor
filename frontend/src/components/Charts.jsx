@@ -122,7 +122,7 @@ export function ColumnChart({ items, yLabel, yMax, height = 220, ariaLabel, valu
           const cx = PAD.left + slot * i + slot / 2;
           const v = item.value ?? 0;
           return (
-            <g key={item.label}>
+            <g key={`${i}-${item.label}`}>
               <rect
                 x={cx - bw / 2}
                 y={y(v)}
@@ -147,8 +147,9 @@ export function ColumnChart({ items, yLabel, yMax, height = 220, ariaLabel, valu
   );
 }
 
-// Wykres punktowy z opcjonalną linią trendu
+// Wykres punktowy z linią trendu (geometrycznie przyciętą do zakresu osi)
 export function ScatterChart({ points, xLabel, yLabel, ariaLabel, height = 240 }) {
+  if (!points?.length) return null;
   const xs = points.map((p) => p.x);
   const xMax = niceMax(Math.max(...xs, 1));
   const xMin = Math.min(0, ...xs);
@@ -159,14 +160,23 @@ export function ScatterChart({ points, xLabel, yLabel, ariaLabel, height = 240 }
   const x = (v) => PAD.left + ((v - xMin) / (xMax - xMin)) * iw;
   const y = (v) => PAD.top + ih - (v / yMax) * ih;
 
-  // regresja liniowa
+  // regresja liniowa + przycięcie odcinka do prostokąta [xMin, xMax] x [0, yMax]
   const n = points.length;
   const mx = points.reduce((a, p) => a + p.x, 0) / n;
   const my = points.reduce((a, p) => a + p.y, 0) / n;
   const sxx = points.reduce((a, p) => a + (p.x - mx) ** 2, 0);
   const slope = sxx ? points.reduce((a, p) => a + (p.x - mx) * (p.y - my), 0) / sxx : 0;
   const intercept = my - slope * mx;
-  const lineY = (v) => Math.max(0, Math.min(yMax, intercept + slope * v));
+  const clipPoint = (px) => {
+    const py = intercept + slope * px;
+    if (py < 0 && slope !== 0) return [-intercept / slope, 0];
+    if (py > yMax && slope !== 0) return [(yMax - intercept) / slope, yMax];
+    return [px, Math.max(0, Math.min(yMax, py))];
+  };
+  let [lx1, ly1] = clipPoint(xMin);
+  let [lx2, ly2] = clipPoint(xMax);
+  lx1 = Math.max(xMin, Math.min(xMax, lx1));
+  lx2 = Math.max(xMin, Math.min(xMax, lx2));
 
   return (
     <figure className="chart">
@@ -188,16 +198,16 @@ export function ScatterChart({ points, xLabel, yLabel, ariaLabel, height = 240 }
           <circle key={i} cx={x(p.x)} cy={y(Math.min(p.y, yMax))} r={2.4} className="chart-dot" />
         ))}
         <line
-          x1={x(xMin)}
-          x2={x(xMax)}
-          y1={y(lineY(xMin))}
-          y2={y(lineY(xMax))}
+          x1={x(lx1)}
+          x2={x(lx2)}
+          y1={y(ly1)}
+          y2={y(ly2)}
           stroke="var(--red)"
           strokeWidth={2}
         />
       </svg>
       <figcaption className="chart-caption">
-        {yLabel} względem: {xLabel}. Czerwona linia to trend liniowy.
+        {yLabel} względem: {xLabel}. Czerwona linia to trend liniowy (punkty powyżej {formatNumber(yMax, 0)} przycięte do górnej krawędzi).
       </figcaption>
     </figure>
   );

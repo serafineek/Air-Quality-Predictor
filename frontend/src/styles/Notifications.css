@@ -16,6 +16,13 @@
   font-size: 0.95rem;
 }
 
+.notify-verify {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
 .notify-controls {
   display: flex;
   flex-direction: column;
@@ -80,9 +87,15 @@
   font-weight: 700;
 }
 
-.mail-preview-html {
+.mail-preview-frame {
+  display: block;
+  width: 100%;
+  max-width: 38rem;
+  min-height: 24rem;
   margin-top: 0.5rem;
-  max-width: 36rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: #fafafa;
 }
 
 .mail-preview pre {
