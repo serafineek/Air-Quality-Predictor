@@ -21,3 +21,5 @@ README.md
 RNN-HOURLY.md
 docker-compose*.yml
 Caddyfile.example
+deploy-azure.sh
+.azure-models

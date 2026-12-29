@@ -86,9 +86,12 @@ Porty 6767 i 8001 wybrano tak, żeby nie kolidowały z innymi uruchomionymi wers
 Dane (SQLite i zapisane modele) trzymane są w wolumenie Dockera i przeżywają restart.
 
 Dodatkowe poradniki:
-- Wdrożenie na Microsoft Azure (gotowy obraz `Dockerfile.azure`): `docs/wdrozenie-azure.md`
+- Wdrożenie na Microsoft Azure jedną komendą (Azure Cloud Shell + Azure Email + modele ML): `docs/wdrozenie-azure.md`
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/serafineek/Air-Quality-Predictor/main/deploy-azure.sh | bash
+  ```
 - Wdrożenie publiczne na VPS (HTTPS/Caddy, `ENV=production`, backup SQLite): `docs/wdrozenie-produkcja.md`
-- Konfiguracja powiadomień e-mail (SMTP): `docs/powiadomienia-email-smtp.md`
+- Konfiguracja powiadomień e-mail (SMTP / Azure Email): `docs/powiadomienia-email-smtp.md`
 
 ## Uruchomienie bez Dockera (VS Code / PyCharm)
 

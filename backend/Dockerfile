@@ -1,3 +1,14 @@
+FROM alpine:3.20 AS models-assemble
+
+WORKDIR /models
+COPY bundled_models/ ./
+RUN if ls daily_ensemble.joblib.part* >/dev/null 2>&1; then \
+      cat daily_ensemble.joblib.part* > daily_ensemble.joblib \
+      && rm -f daily_ensemble.joblib.part*; \
+    fi \
+    && if [ -f SHA256SUMS ]; then sha256sum -c SHA256SUMS; fi \
+    && rm -f .gitkeep
+
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -6,14 +17,16 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --create-home appuser
+    && groupadd --system --gid 10001 appuser \
+    && useradd --system --uid 10001 --gid 10001 --create-home appuser
 
 # Install dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application code & prepare non-root data directory
-COPY app/ ./app/
+# Copy application code, bundled ML models & prepare non-root data directory
+COPY --chown=appuser:appuser app/ ./app/
+COPY --chown=appuser:appuser --from=models-assemble /models/ /app/bundled_models/
 RUN mkdir -p /app/data/models && chown -R appuser:appuser /app
 
 USER appuser

@@ -1,92 +1,49 @@
-# Wdrożenie AirQ na Microsoft Azure (prosto z GitHuba + Azure Email)
+# Wdrożenie AirQ na Microsoft Azure (jedna komenda)
 
-Najszybszy sposób: w **Azure Cloud Shell** klonujesz repozytorium i uruchamiasz jeden skrypt `deploy-azure.sh`.
-
-Skrypt automatycznie stawia w Twojej subskrypcji Azure:
-- **Azure Container Registry (ACR)** i buduje obraz `Dockerfile.azure` **prosto w chmurze** (`az acr build` — bez wysyłania gigabajtów z Twojego łącza),
-- **Azure Communication Services (Email)** z darmową domeną `DoNotReply@<id>.azurecomm.net` i od razu podpina wysyłkę codziennych prognoz oraz weryfikacji e-mail,
-- **Azure Files** podmontowane pod `/app/data` (z opcją `nobrl` pod SQLite, żeby konta przeżywały restarty),
-- **Azure Container Apps** (1 replika, non-root `uid=10001`, port `8080`, darmowy HTTPS, `--logs-destination none`, domyślnie region `polandcentral`).
-
----
-
-## Krok 0 (raz, opcjonalny): Udostępnienie modeli ML przez GitHub Release
-
-Duże pliki modeli (`daily_ensemble.joblib` 113 MB, `hourly_nowcast.joblib` 21 MB) nie leżą w historii Gita, ale można je bezpłatnie dodać do **GitHub Release** (limit 2 GB na plik):
-
-1. Na komputerze z działającym lokalnie Dockerem skopiuj oba pliki na Pulpit / do folderu roboczego:
-   ```powershell
-   docker cp airq2-backend:/app/data/models/daily_ensemble.joblib .\daily_ensemble.joblib
-   docker cp airq2-backend:/app/data/models/hourly_nowcast.joblib .\hourly_nowcast.joblib
-   ```
-2. Na GitHubie otwórz **Releases → Draft a new release**, wpisz tag **`models-v1`**, przeciągnij oba pliki `.joblib` jako *Assets* i kliknij **Publish release**.
-
-Od tego momentu `deploy-azure.sh` sam wykryje release `models-v1` i wbuduje oba modele w obraz podczas `az acr build` w chmurze. *(Alternatywnie możesz wrzucić te dwa pliki później do udziału Azure Files `airq-data/models/` w portalu Azure — aplikacja podczyta je od razu bez restartu.)*
-
----
-
-## Krok 1: Uruchomienie w Azure Cloud Shell (Bash)
-
-Otwórz **Azure Cloud Shell (Bash)** w portalu Azure i uruchom:
+Otwórz **Azure Cloud Shell (Bash)** w portalu Azure i wklej jedną komendę:
 
 ```bash
-git clone https://github.com/serafineek/Air-Quality-Predictor.git
-cd Air-Quality-Predictor
-ADMIN_EMAILS="twoj@email.pl" bash deploy-azure.sh
+curl -fsSL https://raw.githubusercontent.com/serafineek/Air-Quality-Predictor/main/deploy-azure.sh | bash
 ```
 
-Po ok. 5–8 minutach skrypt wyświetli:
-- gotowy adres HTTPS (`https://airq.<sufiks>.polandcentral.azurecontainerapps.io`),
-- adres nadawcy maili z Azure (`DoNotReply@<guid>.azurecomm.net`),
-- gotowe rekordy DNS (`TXT` i `CNAME`) oraz komendę do podpięcia własnej subdomeny.
+Nic więcej nie trzeba robić ręcznie — skrypt sam:
+1. Pobiera kod repozytorium **razem z oboma wytrenowanymi modelami ML** (`daily_ensemble.joblib` i `hourly_nowcast.joblib`, weryfikowanymi sumą SHA-256).
+2. Stawia **Azure Container Registry (ACR)** i buduje gotowy obraz produkcyjny `Dockerfile.azure` w chmurze Azure (`az acr build`).
+3. Konfiguruje **Azure Communication Services (Email)** z darmową domeną `DoNotReply@<id>.azurecomm.net` i podpina wysyłkę weryfikacji kont oraz codziennych prognoz e-mail.
+4. Tworzy trwały udział **Azure Files** pod `/app/data` (SQLite z opcjami `nobrl`, `uid=10001`, `SQLITE_JOURNAL_MODE=DELETE`), żeby konta użytkowników przeżywały restarty i aktualizacje.
+5. Uruchamia **Azure Container Apps** (1 replika, non-root `uid=10001`, port `8080`, darmowy certyfikat HTTPS, `--logs-destination none`, domyślny region `polandcentral`) i sprawdza `/healthz`.
 
-### Pierwsze logowanie
-1. Wejdź na wygenerowany adres HTTPS i otwórz `/register`.
-2. Zarejestruj swoje pierwsze konto — pierwsze konto w pustej bazie automatycznie otrzymuje rolę **Administratora**.
-3. W zakładce *Profil* sprawdź sekcję *Wysyłka alertów (administrator)* — powinna pokazywać `Poczta w ENV: Azure Communication Services` oraz `Wysyłka aktywna: tak`.
+Po ~5–8 minutach na ekranie pojawi się gotowy link `https://airq.<sufiks>.polandcentral.azurecontainerapps.io`.
 
 ---
 
-## Krok 2 (opcjonalny): Podpięcie własnej domeny (np. `airq.tenmc.pl`)
+## Pierwsze logowanie
 
-Skrypt na końcu wypisze dokładny kod weryfikacyjny `TXT` i cel `CNAME`. Dodaj oba rekordy u swojego operatora DNS:
+1. Otwórz wyświetlony adres HTTPS i przejdź do `/register`.
+2. Załóż swoje pierwsze konto — **pierwsze konto w pustej bazie automatycznie otrzymuje rolę Administratora**.
+3. W *Profilu* w sekcji *Wysyłka alertów (administrator)* zobaczysz `Poczta w ENV: Azure Communication Services` oraz `Wysyłka aktywna: tak`.
+
+---
+
+## Aktualizacja aplikacji po zmianach w GitHubie
+
+Wklej ponownie tę samą jedną komendę w Azure Cloud Shell:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/serafineek/Air-Quality-Predictor/main/deploy-azure.sh | bash
+```
+
+Skrypt zachowuje istniejącą bazę SQLite, `SECRET_KEY`, usługę Azure Email oraz podpiętą domenę, buduje nowy obraz w ACR i aktualizuje kontener bez utraty danych.
+
+---
+
+## Opcjonalnie: podpięcie własnej domeny (np. `airq.tenmc.pl`)
+
+Skrypt na końcu wypisze dokładną wartość rekordu `TXT` i cel `CNAME`. Dodaj oba rekordy u swojego operatora DNS:
 
 | Typ | Nazwa / Host | Wartość |
 |---|---|---|
 | `TXT` | `asuid.airq` | `<kod z wyjścia skryptu>` |
 | `CNAME` | `airq` | `<adres *.azurecontainerapps.io>` *(na Cloudflare: **DNS only / szara chmurka**)* |
 
-Po 1–2 minutach sprawdź propagację i podepnij certyfikat HTTPS:
-
-```bash
-dig +short TXT asuid.airq.tenmc.pl
-dig +short CNAME airq.tenmc.pl
-```
-
-Gdy `dig` zwróci oba rekordy, uruchom 3 komendy wypisane na końcu przez `deploy-azure.sh`.
-
----
-
-## Aktualizacja aplikacji po zmianach w repo
-
-W Azure Cloud Shell wystarczy:
-
-```bash
-cd ~/Air-Quality-Predictor
-git pull
-ADMIN_EMAILS="twoj@email.pl" bash deploy-azure.sh
-```
-
-Skrypt jest idempotentny: zachowa istniejący Storage Account, bazę SQLite, `SECRET_KEY` i usługę Azure Email, zbuduje nowy obraz w ACR i zaktualizuje kontener bez utraty użytkowników.
-
----
-
-## Alternatywa: wysłanie lokalnego obrazu `airq-azure:latest`
-
-Jeśli masz już zbudowany lokalnie obraz `airq-azure:latest` z wbudowanymi modelami:
-
-```bash
-az acr login --name <twoj-acr>
-docker tag airq-azure:latest <twoj-acr>.azurecr.io/airq:latest
-docker push <twoj-acr>.azurecr.io/airq:latest
-```
+Po 1–2 minutach sprawdź propagację (`dig +short TXT asuid.airq.tenmc.pl`) i wklej 3-liniową komendę wypisaną na końcu przez skrypt.

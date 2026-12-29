@@ -1,9 +1,9 @@
 # Jedno-kontenerowy obraz produkcyjny AirQ pod Azure (Container Apps / App Service)
+# Zawiera zbudowany frontend, backend FastAPI oraz oba produkcyjne modele ML z repozytorium.
 # Budowanie lokalne:
 #   docker build -f Dockerfile.azure -t airq-azure:latest .
-# Budowanie w chmurze Azure z GitHuba (z automatycznym pobraniem modeli z GitHub Release):
-#   az acr build -r <ACR> -t airq:latest -f Dockerfile.azure \
-#     --build-arg MODELS_URL=https://github.com/serafineek/Air-Quality-Predictor/releases/download/models-v1 .
+# Budowanie w chmurze Azure:
+#   az acr build -r <ACR> -t airq:latest -f Dockerfile.azure .
 
 # Stage 1: Zbudowanie produkcyjnego frontendu (React + Vite)
 FROM node:20-alpine AS frontend-build
@@ -15,17 +15,30 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: Backend FastAPI + statyczny frontend SPA + wbudowane modele ML (non-root)
+# Stage 2: Złożenie modeli ML z części w repo i weryfikacja SHA-256 (bez duplikowania warstw w obrazie końcowym)
+FROM alpine:3.20 AS models-assemble
+
+WORKDIR /models
+COPY backend/bundled_models/ ./
+RUN if ls daily_ensemble.joblib.part* >/dev/null 2>&1; then \
+      cat daily_ensemble.joblib.part* > daily_ensemble.joblib \
+      && rm -f daily_ensemble.joblib.part*; \
+    fi \
+    && if [ -f SHA256SUMS ]; then sha256sum -c SHA256SUMS; fi \
+    && rm -f .gitkeep
+
+# Stage 3: Backend FastAPI + statyczny frontend SPA + gotowe modele ML (non-root)
 FROM python:3.11-slim
 
 ARG MODELS_URL=""
 WORKDIR /app
 
-# libgomp wymagane przez XGBoost i LightGBM; tworzymy użytkownika nie-root (UID 10001)
+# libgomp wymagane przez XGBoost i LightGBM; tworzymy użytkownika nie-root (UID/GID 10001)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --create-home appuser \
+    && groupadd --system --gid 10001 appuser \
+    && useradd --system --uid 10001 --gid 10001 --create-home appuser \
     && mkdir -p /app/bundled_models /app/data/models \
     && chown -R appuser:appuser /app
 
@@ -34,9 +47,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=appuser:appuser backend/app/ ./app/
 COPY --chown=appuser:appuser --from=frontend-build /src/frontend/dist ./static/
-COPY --chown=appuser:appuser backend/bundled_models/ .azure-models* /app/bundled_models/
+COPY --chown=appuser:appuser --from=models-assemble /models/ /app/bundled_models/
 
-# Jeśli podczas buildu w chmurze podano MODELS_URL (np. GitHub Release), pobierz modele ML bez lokalnego uploadu
+# Opcjonalne nadpisanie modeli z zewnętrznego URL podczas buildu
 RUN if [ -n "$MODELS_URL" ]; then \
       python -c "import os, urllib.request; base=os.environ['MODELS_URL'].rstrip('/'); [urllib.request.urlretrieve(f'{base}/{f}', f'/app/bundled_models/{f}') for f in ('daily_ensemble.joblib', 'hourly_nowcast.joblib')]" \
       && chown -R appuser:appuser /app/bundled_models; \
