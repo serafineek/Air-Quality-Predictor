@@ -23,6 +23,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
+from scipy.special import erf
 
 from app.config import settings
 from app.services.air_quality import CLASS_KEYS, CLASS_LABELS, level_payload
@@ -30,6 +31,8 @@ from app.services.air_quality import CLASS_KEYS, CLASS_LABELS, level_payload
 logger = logging.getLogger(__name__)
 
 BUNDLE_PATH = Path(settings.MODELS_DIR) / "daily_ensemble.joblib"
+LOG15 = math.log1p(15.0)
+LOG35 = math.log1p(35.0)
 NIGHT_HOURS = {22, 23, 0, 1, 2, 3, 4, 5}
 MORNING_HOURS = {6, 7, 8, 9}
 AFTERNOON_HOURS = {12, 13, 14, 15, 16, 17}
@@ -251,6 +254,9 @@ def build_daily_rows(
         "pm_mean3": pm.loc[issue_day - 2 * day1:issue_day].tail(3).mean(),
         "pm_mean7": pm.loc[issue_day - 6 * day1:issue_day].tail(7).mean(),
         "pm_mean14": pm.loc[issue_day - 13 * day1:issue_day].tail(14).mean(),
+        "pm_mean21": pm.loc[issue_day - 20 * day1:issue_day].tail(21).mean(),
+        "pm_std14": pm.loc[issue_day - 13 * day1:issue_day].tail(14).std(),
+        "pm_ewm10": float(pm.loc[:issue_day].ewm(halflife=10, min_periods=2).mean().iloc[-1]),
         "pm_trend7": pm_at(issue_day) - pm_at(issue_day - 7 * day1),
         "pm_max3_i0": pm.loc[issue_day - 2 * day1:issue_day].tail(3).max(),
         "pm_haz5_i0": float(pm.loc[issue_day - 4 * day1:issue_day].gt(35).sum()),
@@ -293,6 +299,56 @@ def build_daily_rows(
     row0["cams_no2_eve_err_i0"] = (
         row0["cams_no2_eve_i0"] - nev if isinstance(nev, float) and pd.notna(nev) else np.nan
     )
+
+    # Przyczynowy adaptacyjny debiasing CAMS (ostatnie 7/14/21 dób i EWM do doby wystawienia I)
+    past_idx = pd.date_range(issue_day - 20 * day1, issue_day, freq="D")
+    pm_hist_s = pm.reindex(past_idx)
+    cams_hist_s = cams_by_date.reindex(past_idx) if not cams_by_date.empty else pd.Series(np.nan, index=past_idx)
+    err_s = cams_hist_s - pm_hist_s
+    ratio_s = (pm_hist_s / cams_hist_s.clip(lower=1.0)).clip(0.2, 4.0)
+
+    def _tail_stat(series: pd.Series, window: int, min_p: int, agg: str) -> float:
+        sub = series.tail(window).dropna()
+        if len(sub) < min_p:
+            return np.nan
+        return float(sub.median() if agg == "median" else sub.mean())
+
+    def _ewm_last(series: pd.Series, hl: int, min_p: int) -> float:
+        if series.notna().sum() < min_p:
+            return np.nan
+        val = series.ewm(halflife=hl, min_periods=min_p).mean().iloc[-1]
+        return float(val) if pd.notna(val) else np.nan
+
+    b7 = _tail_stat(err_s, 7, 3, "mean")
+    b14 = _tail_stat(err_s, 14, 5, "mean")
+    b21 = _tail_stat(err_s, 21, 7, "mean")
+    b_ewm = _ewm_last(err_s, 10, 3)
+    b_ewm5 = _ewm_last(err_s, 5, 2)
+    r7 = _tail_stat(ratio_s, 7, 3, "median")
+    r14 = _tail_stat(ratio_s, 14, 5, "median")
+    r21 = _tail_stat(ratio_s, 21, 7, "median")
+    r_ewm = _ewm_last(ratio_s, 10, 3)
+    r_ewm5 = _ewm_last(ratio_s, 5, 2)
+
+    r21_eff = next((v for v in (r21, r14, r7) if pd.notna(v)), 1.0)
+    r_ewm_eff = r_ewm if pd.notna(r_ewm) else r21_eff
+    r5_eff = r_ewm5 if pd.notna(r_ewm5) else r21_eff
+    b21_eff = next((v for v in (b21, b14, b7) if pd.notna(v)), 0.0)
+    b_ewm_eff = b_ewm if pd.notna(b_ewm) else b21_eff
+    b5_eff = b_ewm5 if pd.notna(b_ewm5) else b21_eff
+
+    no2_hist_s = hist["no2"].reindex(past_idx) if "no2" in hist else pd.Series(np.nan, index=past_idx)
+    cams_no2_s = (
+        cams_by_full["cams_no2"].reindex(past_idx)
+        if not cams_by_full.empty and "cams_no2" in cams_by_full
+        else pd.Series(np.nan, index=past_idx)
+    )
+    nr21 = _tail_stat((no2_hist_s / cams_no2_s.clip(lower=1.0)).clip(0.2, 4.0), 21, 5, "median")
+    nr21_eff = nr21 if pd.notna(nr21) else 1.0
+
+    row0["log_pm_i0"] = math.log1p(max(row0["pm_i0"], 0.0)) if pd.notna(row0["pm_i0"]) else np.nan
+    row0["log_pm_mean3"] = math.log1p(max(row0["pm_mean3"], 0.0)) if pd.notna(row0["pm_mean3"]) else np.nan
+    row0["log_pm_mean7"] = math.log1p(max(row0["pm_mean7"], 0.0)) if pd.notna(row0["pm_mean7"]) else np.nan
 
     # sucha seria: kolejne dni bez deszczu wstecz od dnia wystawienia
     dry_days = 0.0
@@ -406,14 +462,86 @@ def build_daily_rows(
         ferie = 1.0 if ((month == 1 and day.day >= 15) or (month == 2 and day.day <= 28)) else 0.0
         r["ferie"] = ferie * (1 - r["is_weekend"]) * (1 - holiday)
         r["lat"], r["lon"] = lat, lon
+        city_codes = tables.get("city_codes", {})
+        r["city_code"] = float(city_codes.get(city, 0.0))
+        wn = r["w_wind_night"] if pd.notna(r["w_wind_night"]) else 2.0
+        bn = r["w_blh_night"] if pd.notna(r["w_blh_night"]) else 200.0
+        r["stagnation_idx"] = r["hdd_night"] / ((max(wn, 0.0) + 1.0) * (max(bn, 30.0) / 100.0))
+
+        # Adaptacyjne, skalowalnie niezmiennicze cechy CAMS (spójne z treningiem v2)
+        if pd.notna(cams_pm):
+            r["c_pm_mult21"] = cams_pm * r21_eff
+            r["c_pm_mult_ewm"] = cams_pm * r_ewm_eff
+            r["c_pm_mult_ewm5"] = cams_pm * r5_eff
+            r["c_pm_add21"] = max(cams_pm - b21_eff, 0.0)
+            r["c_pm_add_ewm"] = max(cams_pm - b_ewm_eff, 0.0)
+            r["c_pm_add_ewm5"] = max(cams_pm - b5_eff, 0.0)
+            r["c_pm_blend"] = 0.6 * r["c_pm_mult21"] + 0.4 * r["c_pm_add21"]
+            r["c_log_pm_mult"] = math.log1p(max(r["c_pm_mult21"], 0.0))
+            r["c_log_pm_blend"] = math.log1p(max(r["c_pm_blend"], 0.0))
+            r["c_log_pm_ewm5"] = math.log1p(max(r["c_pm_mult_ewm5"], 0.0))
+        else:
+            for k in (
+                "c_pm_mult21", "c_pm_mult_ewm", "c_pm_mult_ewm5", "c_pm_add21", "c_pm_add_ewm",
+                "c_pm_add_ewm5", "c_pm_blend", "c_log_pm_mult", "c_log_pm_blend", "c_log_pm_ewm5",
+            ):
+                r[k] = np.nan
+        for col in (
+            "cams_night", "cams_morning", "cams_aft", "cams_eve", "cams_min", "cams_max",
+            "cams_dm1", "cams_dm2", "cams_pm10", "oth_cams_d",
+        ):
+            v = r.get(col, np.nan)
+            r[f"adj_{col}"] = v * r21_eff if pd.notna(v) else np.nan
+        for col in ("cams_no2", "cams_no2_night", "cams_no2_morning", "cams_no2_eve"):
+            v = r.get(col, np.nan)
+            r[f"adj_{col}"] = v * nr21_eff if pd.notna(v) else np.nan
+        r["adj_cams_slope1"] = r["c_pm_mult21"] - r["adj_cams_dm1"]
+        r["adj_cams_trend"] = r["c_pm_mult21"] - r["pm_i0"]
+        r["adj_cams_gap_d"] = r["c_pm_mult21"] - r["adj_oth_cams_d"]
+        r["adj_cams_amp"] = r["adj_cams_max"] - r["adj_cams_min"]
+        ww = r["w_wind"] if pd.notna(r["w_wind"]) else 5.0
+        bnm = r["w_blh_night_min"] if pd.notna(r["w_blh_night_min"]) else 100.0
+        r["adj_cams_wind"] = r["c_pm_mult21"] / (max(ww, 0.0) + 1.5) if pd.notna(r["c_pm_mult21"]) else np.nan
+        r["adj_cams_blh"] = r["c_pm_mult21"] / (max(bnm, 20.0) / 100.0) if pd.notna(r["c_pm_mult21"]) else np.nan
+
         r["_date"] = day
         r["_h"] = h
         rows.append(r)
     return pd.DataFrame(rows)
 
 
+def _norm_cdf(z: np.ndarray) -> np.ndarray:
+    return 0.5 * (1.0 + erf(z / math.sqrt(2.0)))
+
+
+def _reg_to_proba(mu_log: np.ndarray, sigma_log: float) -> np.ndarray:
+    p_le15 = _norm_cdf((LOG15 - mu_log) / sigma_log)
+    p_le35 = _norm_cdf((LOG35 - mu_log) / sigma_log)
+    out = np.column_stack([
+        np.clip(p_le15, 0.0, 1.0),
+        np.clip(p_le35 - p_le15, 0.0, 1.0),
+        np.clip(1.0 - p_le35, 0.0, 1.0),
+    ])
+    out = np.clip(out, 1e-6, 1.0)
+    return out / out.sum(axis=1, keepdims=True)
+
+
+def _eval_member(entry: dict, X: pd.DataFrame) -> np.ndarray:
+    kind = entry["kind"]
+    if kind == "clf":
+        return entry["model"].predict_proba(X)
+    if kind == "ord":
+        p1 = entry["m1"].predict_proba(X)[:, 1]
+        p2 = np.minimum(entry["m2"].predict_proba(X)[:, 1], p1)
+        out = np.clip(np.column_stack([1.0 - p1, p1 - p2, p2]), 1e-6, 1.0)
+        return out / out.sum(axis=1, keepdims=True)
+    if kind == "reg":
+        return _reg_to_proba(entry["model"].predict(X), float(entry["sigma"]))
+    raise ValueError(f"Unknown member kind: {kind}")
+
+
 def nearest_city(bundle: dict, lat: float, lon: float) -> str | None:
-    """Najbliższe miasto treningowe (tabele per miasto); None, gdy za daleko od wszystkich."""
+    """Najbliższe miasto treningowe (tabele klimatologii per miasto) dla punktów w Polsce."""
     coords = bundle.get("city_coords", {})
     if not coords:
         return None
@@ -422,7 +550,18 @@ def nearest_city(bundle: dict, lat: float, lon: float) -> str | None:
         d = (float(clat) - lat) ** 2 + (float(clon) - lon) ** 2
         if d < best_d:
             best, best_d = name, d
-    return best if best_d <= 0.5 ** 2 else None  # ~50 km
+    return best if best_d <= 3.0 ** 2 else None
+
+
+def _build_X(group: pd.DataFrame, features: list[str], medians: dict) -> pd.DataFrame:
+    fill = {n: medians.get(n, 0.0) for n in features}
+    cols: dict[str, pd.Series] = {}
+    for name in features:
+        if name in group.columns:
+            cols[name] = group[name]
+        else:
+            cols[name] = pd.Series(fill[name], index=group.index)
+    return pd.DataFrame(cols, index=group.index)[features].fillna(fill)
 
 
 def predict_daily(
@@ -445,22 +584,41 @@ def predict_daily(
     if rows.empty:
         return {}
 
-    features = bundle["features"]
     medians = bundle.get("medians", {})
+    is_v2 = bundle.get("version") == 2
     out = {}
+
     for h, group in rows.groupby("_h"):
-        models = bundle["models"].get(int(h)) or bundle["models"].get(str(h))
-        if not models:
-            continue
-        fill = {n: medians.get(n, 0.0) for n in features}
-        cols: dict[str, pd.Series] = {}
-        for name in features:
-            if name in group.columns:
-                cols[name] = group[name]
-            else:
-                cols[name] = pd.Series(fill[name], index=group.index)
-        X = pd.DataFrame(cols, index=group.index)[features].fillna(fill)
-        probs = np.mean([m.predict_proba(X) for m in models], axis=0)
+        h_int = int(h)
+        if is_v2:
+            ac_models = bundle["models_ac"].get(h_int) or bundle["models_ac"].get(str(h_int))
+            wg_models = bundle["models_wg"].get(h_int) or bundle["models_wg"].get(str(h_int))
+            if not ac_models or not wg_models:
+                continue
+            X_ac = _build_X(group, bundle["features_ac"], medians)
+            X_wg = _build_X(group, bundle["features_wg"], medians)
+            p_ac = np.mean([_eval_member(m, X_ac) for m in ac_models], axis=0)
+            p_wg = np.mean([_eval_member(m, X_wg) for m in wg_models], axis=0)
+            w_ac = float(bundle.get("blend_w_ac", 0.55))
+            w_wg = 1.0 - w_ac
+            has_cams = group["cams_pm"].notna().to_numpy()
+            probs = np.zeros_like(p_wg)
+            for idx_row in range(len(group)):
+                if has_cams[idx_row]:
+                    p = np.exp(
+                        w_ac * np.log(np.clip(p_ac[idx_row], 1e-6, 1.0))
+                        + w_wg * np.log(np.clip(p_wg[idx_row], 1e-6, 1.0))
+                    )
+                    probs[idx_row] = p / p.sum()
+                else:
+                    probs[idx_row] = p_wg[idx_row]
+        else:
+            models = bundle["models"].get(h_int) or bundle["models"].get(str(h_int))
+            if not models:
+                continue
+            X = _build_X(group, bundle["features"], medians)
+            probs = np.mean([m.predict_proba(X) for m in models], axis=0)
+
         for (_, r), p in zip(group.iterrows(), probs):
             idx = int(np.argmax(p))
             out[r["_date"].strftime("%Y-%m-%d")] = {
@@ -471,6 +629,6 @@ def predict_daily(
                         CLASS_LABELS[i]: float(p[i]) for i in range(len(CLASS_LABELS))
                     },
                 },
-                "horizon": int(h),
+                "horizon": h_int,
             }
     return out

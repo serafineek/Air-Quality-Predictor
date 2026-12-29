@@ -367,7 +367,7 @@ async def fetch_forecast(lat: float, lon: float, days: int = FORECAST_DAYS) -> d
                     "latitude": lat,
                     "longitude": lon,
                     "hourly": "pm2_5,pm10,nitrogen_dioxide",
-                    "past_days": 3,  # błąd CAMS w dobach I, I-1, I-2 (model dobowy)
+                    "past_days": 21,  # adaptacyjny debiasing CAMS z 21 dób (model dobowy)
                     "forecast_days": AIR_FORECAST_DAYS,
                     "timezone": "auto",
                 },
