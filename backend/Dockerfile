@@ -5,17 +5,18 @@ WORKDIR /app
 # libgomp jest potrzebna XGBoostowi i LightGBM (obraz slim jej nie ma)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home appuser
 
 # Install dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application code
+# Copy application code & prepare non-root data directory
 COPY app/ ./app/
+RUN mkdir -p /app/data/models && chown -R appuser:appuser /app
 
-# Create data directory for SQLite database
-RUN mkdir -p /app/data
+USER appuser
 
 EXPOSE 8000
 

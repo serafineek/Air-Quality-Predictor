@@ -85,6 +85,11 @@ docker compose up --build
 Porty 6767 i 8001 wybrano tak, żeby nie kolidowały z innymi uruchomionymi wersjami projektu.
 Dane (SQLite i zapisane modele) trzymane są w wolumenie Dockera i przeżywają restart.
 
+Dodatkowe poradniki:
+- Wdrożenie na Microsoft Azure (gotowy obraz `Dockerfile.azure`): `docs/wdrozenie-azure.md`
+- Wdrożenie publiczne na VPS (HTTPS/Caddy, `ENV=production`, backup SQLite): `docs/wdrozenie-produkcja.md`
+- Konfiguracja powiadomień e-mail (SMTP): `docs/powiadomienia-email-smtp.md`
+
 ## Uruchomienie bez Dockera (VS Code / PyCharm)
 
 Backend (Python 3.11 lub 3.12):

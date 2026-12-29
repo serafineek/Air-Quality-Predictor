@@ -1,0 +1,35 @@
+# Nakładka produkcyjna — uruchamiaj razem z docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Co zmienia względem trybu lokalnego:
+# - backend NIE wystawia portu 8001 na świat (dostępny wyłącznie przez Nginx -> /api/),
+# - frontend słucha tylko na 127.0.0.1:6767 (ruch z internetu przejmuje Caddy/Nginx z HTTPS),
+# - ENV=production wyłącza publiczne /docs i wymusza silny SECRET_KEY,
+# - cap_drop ALL, no-new-privileges i limity pamięci chronią hosta.
+
+services:
+  backend:
+    ports: !reset []
+    environment:
+      - ENV=production
+      - CORS_ORIGINS=${CORS_ORIGINS:-${APP_URL:-https://twoja-domena.pl}}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    cpus: 2.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  frontend:
+    ports: !reset
+      - "127.0.0.1:6767:80"
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5

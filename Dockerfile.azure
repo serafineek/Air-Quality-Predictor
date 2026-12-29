@@ -1,0 +1,54 @@
+# Jedno-kontenerowy obraz produkcyjny AirQ pod Azure (Container Apps / App Service for Containers)
+# Budowanie (z katalogu głównego repozytorium):
+#   docker build -f Dockerfile.azure -t airq-azure:latest .
+
+# Stage 1: Zbudowanie produkcyjnego frontendu (React + Vite)
+FROM node:20-alpine AS frontend-build
+
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+COPY frontend/ ./
+RUN npm run build
+
+# Stage 2: Backend FastAPI + statyczny frontend SPA + opcjonalne wbudowane modele ML
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# libgomp wymagane przez XGBoost i LightGBM; tworzymy użytkownika nie-root (UID 10001)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home appuser
+
+COPY backend/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY backend/app/ ./app/
+COPY --from=frontend-build /src/frontend/dist ./static/
+
+# Wbudowane modele produkcyjne (.joblib z .azure-models/ podczas lokalnego buildu lub pusty placeholder z repo)
+RUN mkdir -p /app/bundled_models /app/data/models
+COPY backend/bundled_models/ .azure-models* /app/bundled_models/
+
+RUN chown -R appuser:appuser /app
+
+ENV ENV=production \
+    PORT=8080 \
+    STATIC_DIR=/app/static \
+    DATABASE_URL=sqlite:////app/data/air_quality.db \
+    MODELS_DIR=/app/data/models \
+    BUNDLED_MODELS_DIR=/app/bundled_models \
+    NOTIFY_TIMEZONE=Europe/Warsaw \
+    PYTHONUNBUFFERED=1
+
+USER appuser
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
+    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.getenv(\"PORT\", \"8080\")}/healthz', timeout=3)"
+
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --proxy-headers --forwarded-allow-ips='*'"]

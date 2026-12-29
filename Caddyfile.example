@@ -1,0 +1,12 @@
+# Przykładowa konfiguracja Caddy (automatyczny certyfikat Let's Encrypt HTTPS).
+# Zmień domenę na własną i zapisz jako /etc/caddy/Caddyfile, następnie: sudo systemctl reload caddy
+
+airq.twoja-domena.pl {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    }
+
+    reverse_proxy 127.0.0.1:6767
+}

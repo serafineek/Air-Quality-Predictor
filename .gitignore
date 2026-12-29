@@ -48,3 +48,4 @@ docker-compose.override.yml
 
 # dane lokalne
 backend/data/
+.azure-models/
