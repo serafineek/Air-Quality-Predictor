@@ -18,26 +18,34 @@ from app.services.air_quality import CLASS_KEYS, CLASS_LABELS
 
 logger = logging.getLogger(__name__)
 
-HOURLY_BUNDLE_PATH = Path(settings.MODELS_DIR) / "hourly_nowcast.joblib"
+HOURLY_BUNDLE_NAME = "hourly_nowcast.joblib"
+HOURLY_BUNDLE_PATH = Path(settings.MODELS_DIR) / HOURLY_BUNDLE_NAME
+HOURLY_BUNDLED_FALLBACK = Path(settings.BUNDLED_MODELS_DIR) / HOURLY_BUNDLE_NAME
 LOG15 = math.log1p(15.0)
 LOG35 = math.log1p(35.0)
 WARSAW = ZoneInfo("Europe/Warsaw")
 MAX_STALE_HOURS = 6
 
-_cache: tuple[float, dict] | None = None
+_cache: tuple[str, float, dict] | None = None
 CACHE_TTL = 3600.0
 
 
 def load_hourly_bundle() -> dict | None:
-    """Load hourly nowcast bundle from disk (cached 1h); None if absent."""
+    """Load hourly nowcast bundle from disk (mtime-cached; falls back to /app/bundled_models)."""
     global _cache
-    if _cache and time.time() - _cache[0] < CACHE_TTL:
-        return _cache[1]
+    path = HOURLY_BUNDLE_PATH if HOURLY_BUNDLE_PATH.is_file() else HOURLY_BUNDLED_FALLBACK
     try:
-        bundle = joblib.load(HOURLY_BUNDLE_PATH)
+        mtime = path.stat().st_mtime
     except OSError:
         return None
-    _cache = (time.time(), bundle)
+    key = str(path)
+    if _cache and _cache[0] == key and _cache[1] == mtime:
+        return _cache[2]
+    try:
+        bundle = joblib.load(path)
+    except OSError:
+        return None
+    _cache = (key, mtime, bundle)
     return bundle
 
 
@@ -191,7 +199,7 @@ def predict_hourly_nowcast(
         if not models:
             continue
         target_t = t0 + pd.Timedelta(hours=h_int)
-        if target_t not in wf.index:
+        if target_t <= now_local or target_t not in wf.index:
             continue
 
         row = dict(base_hist)
@@ -266,6 +274,7 @@ def predict_hourly_nowcast(
         out.append({
             "horizon_hours": h_int,
             "time": target_t.strftime("%Y-%m-%dT%H:%M"),
+            "base_time": t0.strftime("%Y-%m-%dT%H:%M"),
             "model": {
                 "predicted_class": CLASS_LABELS[idx],
                 "predicted_key": CLASS_KEYS[idx],

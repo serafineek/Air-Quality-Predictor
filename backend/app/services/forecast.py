@@ -102,6 +102,8 @@ def attach_history(frame: pd.DataFrame, history: pd.DataFrame | pd.Series | None
     if isinstance(history, pd.Series):
         history = history.to_frame("pm2_5")
     last = history["pm2_5"].dropna().index.max()
+    if pd.isna(last):
+        return set()
     now = pd.Timestamp.now(tz="Europe/Warsaw").tz_localize(None)
     if now - last > pd.Timedelta(hours=MAX_HISTORY_AGE_HOURS):
         return set()

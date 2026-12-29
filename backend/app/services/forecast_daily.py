@@ -30,7 +30,9 @@ from app.services.air_quality import CLASS_KEYS, CLASS_LABELS, level_payload
 
 logger = logging.getLogger(__name__)
 
-BUNDLE_PATH = Path(settings.MODELS_DIR) / "daily_ensemble.joblib"
+BUNDLE_NAME = "daily_ensemble.joblib"
+BUNDLE_PATH = Path(settings.MODELS_DIR) / BUNDLE_NAME
+BUNDLED_FALLBACK_PATH = Path(settings.BUNDLED_MODELS_DIR) / BUNDLE_NAME
 LOG15 = math.log1p(15.0)
 LOG35 = math.log1p(35.0)
 NIGHT_HOURS = {22, 23, 0, 1, 2, 3, 4, 5}
@@ -39,20 +41,26 @@ AFTERNOON_HOURS = {12, 13, 14, 15, 16, 17}
 EVENING_HOURS = {18, 19, 20, 21, 22, 23}
 MAX_HORIZON = 5
 
-_bundle_cache: tuple[float, dict] | None = None
+_bundle_cache: tuple[str, float, dict] | None = None
 BUNDLE_TTL = 3600.0
 
 
 def load_daily_bundle() -> dict | None:
-    """Zespół modeli dobowych z dysku (kesz 1 h); None, gdy plik nie istnieje."""
+    """Zespół modeli dobowych z dysku (kesz po mtime; fallback do /app/bundled_models na Azure)."""
     global _bundle_cache
-    if _bundle_cache and time.time() - _bundle_cache[0] < BUNDLE_TTL:
-        return _bundle_cache[1]
+    path = BUNDLE_PATH if BUNDLE_PATH.is_file() else BUNDLED_FALLBACK_PATH
     try:
-        bundle = joblib.load(BUNDLE_PATH)
+        mtime = path.stat().st_mtime
     except OSError:
         return None
-    _bundle_cache = (time.time(), bundle)
+    key = str(path)
+    if _bundle_cache and _bundle_cache[0] == key and _bundle_cache[1] == mtime:
+        return _bundle_cache[2]
+    try:
+        bundle = joblib.load(path)
+    except OSError:
+        return None
+    _bundle_cache = (key, mtime, bundle)
     return bundle
 
 
@@ -233,6 +241,8 @@ def build_daily_rows(
     if complete.empty:
         return pd.DataFrame()
     issue_day = complete.index.max()
+    if (today - issue_day).days > 2:
+        return pd.DataFrame()  # zbyt stara historia stacji -> nie produkuj nieaktualnej prognozy
     pm = hist["pm2_5"]
 
     def pm_at(day: pd.Timestamp) -> float:
@@ -330,10 +340,10 @@ def build_daily_rows(
     r_ewm = _ewm_last(ratio_s, 10, 3)
     r_ewm5 = _ewm_last(ratio_s, 5, 2)
 
-    r21_eff = next((v for v in (r21, r14, r7) if pd.notna(v)), 1.0)
+    r21_eff = next((v for v in (r21, r14, r7, r_ewm5) if pd.notna(v)), 1.0)
     r_ewm_eff = r_ewm if pd.notna(r_ewm) else r21_eff
     r5_eff = r_ewm5 if pd.notna(r_ewm5) else r21_eff
-    b21_eff = next((v for v in (b21, b14, b7) if pd.notna(v)), 0.0)
+    b21_eff = next((v for v in (b21, b14, b7, b_ewm5) if pd.notna(v)), 0.0)
     b_ewm_eff = b_ewm if pd.notna(b_ewm) else b21_eff
     b5_eff = b_ewm5 if pd.notna(b_ewm5) else b21_eff
 
@@ -540,17 +550,28 @@ def _eval_member(entry: dict, X: pd.DataFrame) -> np.ndarray:
     raise ValueError(f"Unknown member kind: {kind}")
 
 
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p = math.pi / 180.0
+    a = (
+        0.5
+        - math.cos((lat2 - lat1) * p) / 2.0
+        + math.cos(lat1 * p) * math.cos(lat2 * p) * (1.0 - math.cos((lon2 - lon1) * p)) / 2.0
+    )
+    return 12742.0 * math.asin(math.sqrt(max(0.0, min(1.0, a))))
+
+
 def nearest_city(bundle: dict, lat: float, lon: float) -> str | None:
     """Najbliższe miasto treningowe (tabele klimatologii per miasto) dla punktów w Polsce."""
     coords = bundle.get("city_coords", {})
     if not coords:
         return None
-    best, best_d = None, 1e9
+    best, best_km = None, 1e9
     for name, (clat, clon) in coords.items():
-        d = (float(clat) - lat) ** 2 + (float(clon) - lon) ** 2
-        if d < best_d:
-            best, best_d = name, d
-    return best if best_d <= 3.0 ** 2 else None
+        d_km = _haversine_km(lat, lon, float(clat), float(clon))
+        if d_km < best_km:
+            best, best_km = name, d_km
+    # 450 km pokrywa całą Polskę (w tym Szczecin ~290 km od Gdańska / ~308 km od Wrocławia)
+    return best if best_km <= 450.0 else None
 
 
 def _build_X(group: pd.DataFrame, features: list[str], medians: dict) -> pd.DataFrame:
@@ -599,8 +620,10 @@ def predict_daily(
             X_wg = _build_X(group, bundle["features_wg"], medians)
             p_ac = np.mean([_eval_member(m, X_ac) for m in ac_models], axis=0)
             p_wg = np.mean([_eval_member(m, X_wg) for m in wg_models], axis=0)
-            w_by_h = bundle.get("blend_w_ac_by_h") or {1: 0.48, 2: 0.53, 3: 0.56, 4: 0.60, 5: 0.62}
-            w_ac = float(w_by_h.get(h_int, bundle.get("blend_w_ac", 0.55)))
+            w_by_h = bundle.get("blend_w_ac_by_h") or {}
+            w_ac = float(
+                w_by_h.get(h_int, w_by_h.get(str(h_int), bundle.get("blend_w_ac", 0.55)))
+            )
             w_wg = 1.0 - w_ac
             has_cams = group["cams_pm"].notna().to_numpy()
             probs = np.zeros_like(p_wg)

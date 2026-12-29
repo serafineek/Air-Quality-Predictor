@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime
 from functools import partial
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import joblib
 import pandas as pd
@@ -29,7 +30,16 @@ from app.schemas.ml import (
     TrainRequest,
 )
 from app.services.air_quality import CLASS_KEYS, CLASS_LABELS
-from app.services.csv_io import MAX_CLASSIFY_ROWS, normalize, read_csv, training_frame
+from app.services.csv_io import (
+    MAX_BYTES,
+    MAX_CLASSIFY_BYTES,
+    MAX_CLASSIFY_ROWS,
+    UploadTooLargeError,
+    normalize,
+    read_csv,
+    read_upload_limited,
+    training_frame,
+)
 from app.services.features import FEATURES, row_from_values
 from app.services.ml import (
     ALGORITHM_LABELS,
@@ -41,13 +51,16 @@ from app.services.ml import (
 from app.services import retraining
 from app.services.model_store import best_run as _best_run
 from app.services.model_store import latest_runs as _latest_runs
+from app.services.model_store import load_bundle_path, safe_model_path
 from app.services.openmeteo import TRAINING_YEARS, OpenMeteoError, fetch_history_frame
+from app.services.rate_limit import check_rate_limit
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/ml", tags=["Modele ML"])
 
 KEEP_BATCHES = 3  # tyle ostatnich serii treningowych zostaje na dysku
+_train_start_lock = asyncio.Lock()
 
 
 def _to_batch_response(runs: list[TrainingRun]) -> dict:
@@ -90,12 +103,16 @@ def _prune_old_batches(db: Session, user_id: int) -> None:
             .all()
         )
         for run in old_runs:
-            Path(run.model_path).unlink(missing_ok=True)
+            if run.model_path:
+                try:
+                    safe_model_path(run.model_path).unlink(missing_ok=True)
+                except ValueError:
+                    pass
             db.delete(run)
-        if old_runs:
+        if old_runs and old_runs[0].model_path:
             try:
-                Path(old_runs[0].model_path).parent.rmdir()
-            except OSError:
+                safe_model_path(old_runs[0].model_path).parent.rmdir()
+            except (OSError, ValueError):
                 pass
     db.commit()
 
@@ -237,6 +254,7 @@ async def train(
     current_user: User = Depends(get_admin_user),
 ):
     """Start training in the background; poll GET /api/ml/train/{job_id} for progress."""
+    check_rate_limit("ml_train", str(current_user.id), max_requests=5, window_seconds=900)
     return _start_job(current_user.id, payload)
 
 
@@ -251,28 +269,40 @@ async def train_csv(
     city: str = Form("Plik CSV"),
     current_user: User = Depends(get_admin_user),
 ):
+    check_rate_limit("ml_train", str(current_user.id), max_requests=5, window_seconds=900)
     try:
-        specs = json.loads(models)
-        payload = TrainRequest(city=city[:100], latitude=0.0, longitude=0.0, models=specs)
-        frame = await run_in_threadpool(training_frame, await file.read())
-    except (ValueError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    # Ten plik staje się bazą do automatycznego douczania (nowe pomiary są do niego dopisywane).
-    await run_in_threadpool(retraining.save_base, frame, city[:100])
-    return _start_job(current_user.id, payload, frame)
+        raw_bytes = await read_upload_limited(file, MAX_BYTES)
+    except UploadTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc))
+
+    async with _train_start_lock:
+        for job in JOBS.values():
+            if job["user_id"] == current_user.id and job["status"] == "running":
+                raise HTTPException(
+                    status_code=409,
+                    detail="Trening już trwa — poczekaj na jego zakończenie przed wgraniem nowego pliku.",
+                )
+        try:
+            specs = json.loads(models)
+            payload = TrainRequest(city=city[:100], latitude=0.0, longitude=0.0, models=specs)
+            frame = await run_in_threadpool(training_frame, raw_bytes)
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        # Ten plik staje się bazą do automatycznego douczania (nowe pomiary są do niego dopisywane).
+        await run_in_threadpool(retraining.save_base, frame, city[:100])
+        return _start_job(current_user.id, payload, frame)
 
 
 @router.get("/retraining", summary="Stan automatycznego douczania modeli")
 def retraining_status(current_user: User = Depends(get_admin_user)):
+    check_rate_limit("ml_retrain_status", str(current_user.id), max_requests=60, window_seconds=60)
     return retraining.status()
 
 
 @router.post("/retraining/run", summary="Douczanie modeli teraz (zadanie w tle)")
 async def retraining_run(current_user: User = Depends(get_admin_user)):
-    if retraining.is_running():
-        return retraining.status()
-    task = asyncio.create_task(retraining.run_now(current_user.id))
-    retraining.keep_task(task)
+    check_rate_limit("ml_retrain_run", str(current_user.id), max_requests=3, window_seconds=900)
+    retraining.try_start_now(current_user.id)
     await asyncio.sleep(0)
     return retraining.status()
 
@@ -312,6 +342,7 @@ async def classify_csv(
     current_user: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit("ml_classify_csv", str(current_user.id), max_requests=15, window_seconds=300)
     runs = _latest_runs(db)
     if not runs:
         raise HTTPException(status_code=404, detail="Najpierw wytrenuj modele w zakładce Modele.")
@@ -319,12 +350,19 @@ async def classify_csv(
     if run is None:
         raise HTTPException(status_code=404, detail="Ten algorytm nie był trenowany w ostatniej serii.")
     try:
-        bundle = joblib.load(run.model_path)
-    except (FileNotFoundError, OSError):
+        raw_bytes = await read_upload_limited(file, MAX_CLASSIFY_BYTES)
+    except UploadTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc))
+
+    try:
+        bundle = await run_in_threadpool(load_bundle_path, run.model_path)
+    except (FileNotFoundError, OSError, ValueError):
         raise HTTPException(status_code=410, detail="Plik modelu nie istnieje. Wytrenuj modele ponownie.")
 
     try:
-        data = normalize(read_csv(await file.read()))
+        data = await run_in_threadpool(
+            lambda: normalize(read_csv(raw_bytes, max_rows=MAX_CLASSIFY_ROWS + 1))
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -332,7 +370,7 @@ async def classify_csv(
     data = data.head(MAX_CLASSIFY_ROWS)
     features = bundle.get("features") or FEATURES
     medians = bundle["medians"]
-    now = datetime.now()
+    now = datetime.now(ZoneInfo(settings.NOTIFY_TIMEZONE))
 
     def classify() -> tuple[list[dict], int]:
         rows, frames, skipped = [], [], 0
@@ -383,6 +421,7 @@ def predict(
     db: Session = Depends(get_db),
 ):
     """Classify manually entered weather with the user's latest trained model."""
+    check_rate_limit("ml_predict", str(current_user.id), max_requests=20, window_seconds=60)
     runs = _latest_runs(db)
     if not runs:
         raise HTTPException(
@@ -401,8 +440,8 @@ def predict(
             )
 
     try:
-        bundle = joblib.load(run.model_path)
-    except (FileNotFoundError, OSError):
+        bundle = load_bundle_path(run.model_path)
+    except (FileNotFoundError, OSError, ValueError):
         raise HTTPException(
             status_code=410,
             detail="Plik modelu nie istnieje. Wytrenuj modele ponownie.",

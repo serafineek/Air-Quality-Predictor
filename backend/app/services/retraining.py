@@ -44,6 +44,7 @@ WEATHER_VARS = {
 _lock = asyncio.Lock()
 _running = False
 _tasks: set[asyncio.Task] = set()
+_status_meta_cache: dict[str, tuple[tuple[float, int] | None, dict]] = {}
 
 
 def _dir() -> Path:
@@ -135,20 +136,50 @@ def keep_task(task: asyncio.Task) -> None:
     task.add_done_callback(_tasks.discard)
 
 
-def status() -> dict:
+def _file_sig(path: Path) -> tuple[float, int] | None:
+    try:
+        st = path.stat()
+        return (st.st_mtime, st.st_size)
+    except OSError:
+        return None
+
+
+def _base_summary() -> dict:
+    sig = _file_sig(base_path())
+    cached = _status_meta_cache.get("base")
+    if cached and cached[0] == sig:
+        return cached[1]
     base = _read_base()
-    obs = _read_obs()
+    summary = {
+        "has_base": base is not None,
+        "base_rows": int(len(base)) if base is not None else 0,
+        "base_until": base["time"].max().strftime("%Y-%m-%d") if base is not None and len(base) else None,
+        "cities": sorted(_places(base)["city"].tolist()) if base is not None else [],
+    }
+    _status_meta_cache["base"] = (sig, summary)
+    return summary
+
+
+def _obs_count() -> int:
+    sig = _file_sig(obs_path())
+    cached = _status_meta_cache.get("obs")
+    if cached and cached[0] == sig:
+        return int(cached[1]["count"])
+    count = int(len(_read_obs())) if sig is not None else 0
+    _status_meta_cache["obs"] = (sig, {"count": count})
+    return count
+
+
+def status() -> dict:
+    bs = _base_summary()
     state = _load_state()
     last_retrain = _parse(state.get("last_retrain"))
     next_due = last_retrain + timedelta(days=settings.RETRAIN_DAYS) if last_retrain else None
     return {
         "enabled": settings.RETRAIN_ENABLED,
         "every_days": settings.RETRAIN_DAYS,
-        "has_base": base is not None,
-        "base_rows": int(len(base)) if base is not None else 0,
-        "base_until": base["time"].max().strftime("%Y-%m-%d") if base is not None and len(base) else None,
-        "cities": sorted(_places(base)["city"].tolist()) if base is not None else [],
-        "new_hours": int(len(obs)),
+        **bs,
+        "new_hours": _obs_count(),
         "last_collect": state.get("last_collect"),
         "last_retrain": state.get("last_retrain"),
         "last_added": state.get("last_added", 0),
@@ -160,37 +191,38 @@ def status() -> dict:
 
 async def collect_observations() -> int:
     """Dopisuje świeże pomiary ze stacji GIOŚ dla miast z bazy. Zwraca liczbę nowych godzin."""
-    base = _read_base()
-    if base is None:
-        return 0
-    rows = []
-    for place in _places(base).itertuples():
-        recent = await fetch_recent_pm25(float(place.latitude), float(place.longitude))
-        if not recent:
-            continue
-        data = recent["frame"]
-        index = _to_base_time(data.index)
-        rows.append(
-            pd.DataFrame(
-                {
-                    "city": place.city,
-                    "latitude": place.latitude,
-                    "longitude": place.longitude,
-                    "time": index,
-                    "pm2_5": data["pm2_5"].to_numpy(),
-                    "no2": data["no2"].to_numpy() if "no2" in data else float("nan"),
-                    "pm10": data["pm10"].to_numpy() if "pm10" in data else float("nan"),
-                }
-            ).dropna(subset=["time"])
-        )
-    _save_state(last_collect=_now().isoformat())
-    if not rows:
-        return 0
-    before = _read_obs()
-    merged = pd.concat([before, *rows]).drop_duplicates(["city", "time"], keep="last")
-    merged = merged.sort_values(["city", "time"])
-    merged.to_csv(obs_path(), index=False)
-    return len(merged) - len(before)
+    async with _lock:
+        base = _read_base()
+        if base is None:
+            return 0
+        rows = []
+        for place in _places(base).itertuples():
+            recent = await fetch_recent_pm25(float(place.latitude), float(place.longitude))
+            if not recent:
+                continue
+            data = recent["frame"]
+            index = _to_base_time(data.index)
+            rows.append(
+                pd.DataFrame(
+                    {
+                        "city": place.city,
+                        "latitude": place.latitude,
+                        "longitude": place.longitude,
+                        "time": index,
+                        "pm2_5": data["pm2_5"].to_numpy(),
+                        "no2": data["no2"].to_numpy() if "no2" in data else float("nan"),
+                        "pm10": data["pm10"].to_numpy() if "pm10" in data else float("nan"),
+                    }
+                ).dropna(subset=["time"])
+            )
+        _save_state(last_collect=_now().isoformat())
+        if not rows:
+            return 0
+        before = _read_obs()
+        merged = pd.concat([before, *rows]).drop_duplicates(["city", "time"], keep="last")
+        merged = merged.sort_values(["city", "time"])
+        merged.to_csv(obs_path(), index=False)
+        return len(merged) - len(before)
 
 
 async def _archive_weather(lat: float, lon: float, start, end) -> pd.DataFrame | None:
@@ -239,14 +271,37 @@ async def _merged_frame() -> tuple[pd.DataFrame, int] | None:
         )
         if weather is None:
             continue
-        joined = part.merge(weather, on="time", how="inner").dropna(subset=["temperature"])
-        added.append(joined)
+        joined = part.merge(weather, on="time", how="inner").dropna(
+            subset=["temperature", "humidity", "wind_speed", "pressure"]
+        )
+        if not joined.empty:
+            added.append(joined)
     if not added:
         return None
     new = pd.concat(added)
     merged = pd.concat([base, new]).drop_duplicates(["city", "time"], keep="last")
     merged = merged.sort_values(["city", "time"]).reset_index(drop=True)
     return merged, len(new)
+
+
+def _retain_unmerged_observations(merged: pd.DataFrame) -> None:
+    """Zachowuje w observations.csv świeże pomiary, które jeszcze nie dostały pogody z archiwum ERA5."""
+    obs = _read_obs()
+    if obs.empty:
+        return
+    merged_max = merged.groupby("city")["time"].max().to_dict()
+    cutoff_old = _now() - timedelta(days=30)
+    keep_parts = []
+    for city, part in obs.groupby("city"):
+        city_max = merged_max.get(city)
+        pending = part[part["time"] > city_max] if city_max is not None else part
+        pending = pending[pending["time"] >= cutoff_old]
+        if not pending.empty:
+            keep_parts.append(pending)
+    if keep_parts:
+        pd.concat(keep_parts).sort_values(["city", "time"]).to_csv(obs_path(), index=False)
+    else:
+        obs_path().unlink(missing_ok=True)
 
 
 async def retrain(user_id: int, min_hours: int = MIN_NEW_HOURS) -> bool:
@@ -267,10 +322,14 @@ async def retrain(user_id: int, min_hours: int = MIN_NEW_HOURS) -> bool:
 
             specs = [(name, None) for name in DEFAULT_MODELS]
             outcome = await asyncio.to_thread(train_models, frame, specs, None)
-            payload = TrainRequest(city="Douczanie", latitude=0.0, longitude=0.0)
+            cities = sorted(frame["city"].dropna().unique().tolist()) if "city" in frame.columns else []
+            city_label = (
+                f"{len(cities)} miast (GIOŚ)" if len(cities) > 2 else (", ".join(cities) or "Baza GIOŚ")
+            )
+            payload = TrainRequest(city=city_label, latitude=0.0, longitude=0.0)
             await asyncio.to_thread(_save_batch, user_id, payload, outcome)
             frame.to_csv(base_path(), index=False)  # powiększona baza na następny raz
-            obs_path().unlink(missing_ok=True)
+            _retain_unmerged_observations(frame)
             _save_state(
                 last_retrain=_now().isoformat(),
                 last_added=int(added),
@@ -291,6 +350,8 @@ def _admin_id() -> int | None:
 
 
 async def run_now(user_id: int) -> None:
+    global _running
+    _running = True
     try:
         await collect_observations()
         ok = await retrain(user_id, min_hours=24)
@@ -299,6 +360,19 @@ async def run_now(user_id: int) -> None:
     except Exception:  # noqa: BLE001 - zadanie w tle nie może zginąć po cichu
         logger.exception("Douczanie nie powiodło się")
         _save_state(message="Douczanie nie powiodło się, szczegóły w logach serwera.")
+    finally:
+        _running = False
+
+
+def try_start_now(user_id: int) -> bool:
+    """Atomically start manual retraining if idle; prevents duplicate task queuing."""
+    global _running
+    if _running or _lock.locked():
+        return False
+    _running = True
+    task = asyncio.create_task(run_now(user_id))
+    keep_task(task)
+    return True
 
 
 async def retraining_loop() -> None:

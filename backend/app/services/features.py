@@ -347,7 +347,9 @@ def row_from_values(
     hour_sin, hour_cos = _cyclic(np.array([float(when.hour)]), 24.0)
     doy = when.timetuple().tm_yday
     doy_sin, doy_cos = _cyclic(np.array([float(doy)]), 366.0)
+    precipitation_given = values.get("precipitation") is not None
     precipitation = optional("precipitation")
+    precip_sum_24h = precipitation if precipitation_given else float(medians.get("precip_sum_24h", 0.0))
 
     row = {
         "temperature": temperature,
@@ -371,7 +373,7 @@ def row_from_values(
         "humidity_mean_24h": humidity,
         "pressure_change_3h": 0.0,
         "pressure_change_24h": 0.0,
-        "precip_sum_24h": precipitation,
+        "precip_sum_24h": precip_sum_24h,
         "dew_spread": (100.0 - humidity) / 5.0,
         "wind_mean_72h": wind,
         "wind_min_24h": wind,

@@ -3,10 +3,11 @@
 import logging
 from typing import List
 import httpx
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from app.schemas.user import CitySearchResult
+from app.services.rate_limit import check_rate_limit, rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -31,9 +32,10 @@ class ReverseGeocodeResult(BaseModel):
     "/cities",
     response_model=List[CitySearchResult],
     summary="Wyszukiwanie miejscowości (autouzupełnianie)",
+    dependencies=[Depends(rate_limit("geo_cities", max_requests=60, window_seconds=60))],
 )
 async def search_cities(
-    q: str = Query(..., min_length=2, description="Nazwa miejscowości do wyszukania"),
+    q: str = Query(..., min_length=2, max_length=120, description="Nazwa miejscowości do wyszukania"),
     count: int = Query(6, ge=1, le=15, description="Maksymalna liczba wyników"),
 ):
     """Search for cities matching query using Open-Meteo Geocoding API.
@@ -81,6 +83,7 @@ async def search_cities(
     "/reverse",
     response_model=ReverseGeocodeResult,
     summary="Nazwa miejscowości dla współrzędnych (reverse geocoding)",
+    dependencies=[Depends(rate_limit("geo_reverse", max_requests=25, window_seconds=60))],
 )
 async def reverse_geocode(
     lat: float = Query(..., ge=-90, le=90, description="Szerokość geograficzna"),
@@ -91,6 +94,8 @@ async def reverse_geocode(
     Never fails the request: when the external service is unavailable an empty
     result is returned and the frontend falls back to showing the coordinates.
     """
+    # Ochrona przed przekroczeniem limitu 1 req/s Nominatim i banem IP serwera.
+    check_rate_limit("nominatim_global", "global", max_requests=45, window_seconds=60)
     params = {
         "format": "jsonv2",
         "lat": lat,

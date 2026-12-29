@@ -2,13 +2,13 @@
 
 import asyncio
 import logging
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.user import User
 from app.schemas.air import CurrentAirResponse, ForecastResponse, RegionsResponse
 from app.services.air_quality import (
     PM25_GOOD_MAX,
@@ -34,11 +34,41 @@ from app.services.openmeteo import (
     fetch_air_for_points,
     fetch_past_weather,
 )
+from app.services.rate_limit import rate_limit
 from app.services.regions import REGIONS
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/air", tags=["Jakość powietrza"])
+
+_FORECAST_RESP_TTL = 600.0
+_FORECAST_RESP_MAX = 256
+_forecast_resp_cache: dict[tuple[float, float], tuple[float, dict]] = {}
+
+
+def _forecast_cache_get(lat: float, lon: float) -> dict | None:
+    key = (round(lat, 2), round(lon, 2))
+    hit = _forecast_resp_cache.get(key)
+    if hit and time.monotonic() - hit[0] < _FORECAST_RESP_TTL:
+        return hit[1]
+    if hit:
+        _forecast_resp_cache.pop(key, None)
+    return None
+
+
+def _forecast_cache_set(lat: float, lon: float, payload: dict) -> None:
+    now = time.monotonic()
+    if len(_forecast_resp_cache) >= _FORECAST_RESP_MAX:
+        expired = [k for k, (ts, _) in _forecast_resp_cache.items() if now - ts >= _FORECAST_RESP_TTL]
+        for k in expired:
+            _forecast_resp_cache.pop(k, None)
+        if len(_forecast_resp_cache) >= _FORECAST_RESP_MAX:
+            oldest = sorted(_forecast_resp_cache.items(), key=lambda kv: kv[1][0])[
+                : _FORECAST_RESP_MAX // 4
+            ]
+            for k, _ in oldest:
+                _forecast_resp_cache.pop(k, None)
+    _forecast_resp_cache[(round(lat, 2), round(lon, 2))] = (now, payload)
 
 
 async def _gios_or_none(lat: float, lon: float) -> dict | None:
@@ -54,6 +84,7 @@ async def _gios_or_none(lat: float, lon: float) -> dict | None:
     "/current",
     response_model=CurrentAirResponse,
     summary="Aktualna pogoda i jakość powietrza dla współrzędnych",
+    dependencies=[Depends(rate_limit("air_current", max_requests=60, window_seconds=60))],
 )
 async def get_current_air(
     lat: float = Query(..., ge=-90, le=90, description="Szerokość geograficzna"),
@@ -74,12 +105,11 @@ async def get_current_air(
 
     data = dict(weather_res or {})
     if measured is not None:
-        # Pomiar ze stacji zastępuje model CAMS; pogoda i AQI zostają z Open-Meteo.
+        # Pomiar ze stacji zastępuje CAMS dla pyłów i NO2 (bez mieszania CAMS PM10 < GIOŚ PM2.5).
+        # Pogoda i europejski indeks AQI pozostają z Open-Meteo.
         data["pm2_5"] = measured["pm2_5"]
-        if measured.get("pm10") is not None:
-            data["pm10"] = measured["pm10"]
-        if measured.get("no2") is not None:
-            data["no2"] = measured["no2"]
+        data["pm10"] = measured.get("pm10")
+        data["no2"] = measured.get("no2")
         data["time"] = measured["pm2_5_at"]
         source = "GIOŚ"
     else:
@@ -99,6 +129,7 @@ async def get_current_air(
     "/forecast",
     response_model=ForecastResponse,
     summary="Prognoza na kolejne dni: pogoda, ocena modelu i prognoza CAMS",
+    dependencies=[Depends(rate_limit("air_forecast", max_requests=40, window_seconds=60))],
 )
 async def get_forecast(
     lat: float = Query(..., ge=-90, le=90, description="Szerokość geograficzna"),
@@ -106,6 +137,10 @@ async def get_forecast(
     db: Session = Depends(get_db),
 ):
     """Up to 10 days of weather; the user's best trained model rates each day."""
+    cached_resp = _forecast_cache_get(lat, lon)
+    if cached_resp is not None:
+        return cached_resp
+
     try:
         raw = await fetch_forecast(lat, lon)
     except OpenMeteoError as exc:
@@ -116,17 +151,19 @@ async def get_forecast(
         )
 
     daily_bundle = load_daily_bundle()
-    runs = latest_runs(db)
-    run = best_run(runs) if runs else None
+    run = None
     bundle = None
-    if run is not None:
-        try:
-            bundle = load_bundle(run)
-        except OSError:
-            bundle = None  # plik modelu zniknął – pokażemy samą pogodę i CAMS
+    if daily_bundle is None:
+        runs = latest_runs(db)
+        run = best_run(runs) if runs else None
+        if run is not None:
+            try:
+                bundle = load_bundle(run)
+            except OSError:
+                bundle = None  # plik modelu zniknął – pokażemy samą pogodę i CAMS
 
     # Prognoza na stronie głównej: model dobowy na dni 1–5 (fallback do modelu CSV gdy brak pakietu).
-    bundle_for_cards = None if daily_bundle is not None else bundle
+    bundle_for_cards = bundle
     recent = await fetch_recent_pm25(lat, lon) if bundle_for_cards is not None else None
 
     def compose() -> list[dict]:
@@ -148,6 +185,7 @@ async def get_forecast(
 
     # Model dobowy (specjaliści per horyzont) + nowcast godzinowy (+1 h, +3 h, +6 h).
     daily_used = False
+    daily_history_meta: dict | None = None
     short_term: list[dict] = []
     hourly_bundle = load_hourly_bundle()
     per_h_offline = (daily_bundle or {}).get("meta", {}).get("test_2024_per_h") or {}
@@ -201,35 +239,53 @@ async def get_forecast(
                         day["model"] = pred["model"]
                         h = pred["horizon"]
                         day["horizon"] = h
+                        day["uses_history"] = True
                         day["model_source"] = "daily_ensemble"
                         acc = per_h_offline.get(h) or per_h_offline.get(str(h))
                         if acc is not None:
                             day["offline_accuracy"] = float(acc)
                         daily_used = True
+                if daily_used and history.attrs.get("station"):
+                    daily_history_meta = {
+                        "station": history.attrs["station"],
+                        "distance_km": history.attrs["distance_km"],
+                        "last": history.attrs["last"],
+                    }
             except Exception as exc:  # model dobowy jest dodatkiem — prognoza zostaje
                 logger.warning("Daily model failed: %s", exc)
 
     if daily_bundle is not None:
-        for day in days:
+        for idx, day in enumerate(days):
             if day.get("horizon") and day.get("model"):
                 continue
             day["model"] = None
-            day["model_note"] = (
-                "Klasyfikacja PM2.5 obejmuje pierwszych 5 dni prognozy."
-            )
+            if idx >= 5:
+                day["model_note"] = "Klasyfikacja PM2.5 obejmuje pierwszych 5 dni prognozy."
+            elif not daily_used:
+                day["model_note"] = (
+                    "Brak aktualnej historii stacji GIOŚ w promieniu 40 km — "
+                    "orientacyjnie dostępna jest prognoza modelu CAMS."
+                )
 
+    fallback_used = any(day.get("model") is not None for day in days) and not daily_used
     used = any(day.get("uses_history") for day in days)
-    return {
+    daily_cities = (daily_bundle or {}).get("meta", {}).get("cities") or []
+    daily_trained_label = (
+        f"{len(daily_cities)} miast GIOŚ (2016–2024)" if daily_cities else "Polska (GIOŚ)"
+    )
+    payload = {
         "days": days,
         "short_term": short_term,
         "history": (
-            {key: recent[key] for key in ("station", "distance_km", "last")} if recent and used else None
+            daily_history_meta
+            if daily_history_meta is not None
+            else ({key: recent[key] for key in ("station", "distance_km", "last")} if recent and used else None)
         ),
         "model": (
             {
                 "algorithm": "daily_ensemble",
                 "algorithm_label": "Zespół dobowy (Adaptive-CAMS + Pogoda/GIOŚ, 1–5 dni)",
-                "trained_for": run.city if run is not None else None,
+                "trained_for": daily_trained_label,
             }
             if daily_used
             else (
@@ -238,18 +294,21 @@ async def get_forecast(
                     "algorithm_label": ALGORITHM_LABELS[run.algorithm],
                     "trained_for": run.city,
                 }
-                if bundle is not None and run is not None
+                if fallback_used and bundle is not None and run is not None
                 else None
             )
         ),
         "source": "Open-Meteo (pogoda), CAMS (stężenia, do ok. 5 dni)",
     }
+    _forecast_cache_set(lat, lon, payload)
+    return payload
 
 
 @router.get(
     "/regions",
     response_model=RegionsResponse,
     summary="Aktualne PM2.5 w miastach wojewódzkich (mapa województw)",
+    dependencies=[Depends(rate_limit("air_regions", max_requests=30, window_seconds=60))],
 )
 async def get_regions_air():
     """Measured PM2.5 per voivodeship capital (GIOŚ), CAMS fills the gaps (O3, AQI)."""
@@ -279,8 +338,8 @@ async def get_regions_air():
         has_measurement = measured is not None and measured.get("pm2_5") is not None
         if has_measurement:
             pm25 = measured["pm2_5"]
-            pm10 = measured["pm10"] if measured.get("pm10") is not None else cams.get("pm10")
-            no2 = measured["no2"] if measured.get("no2") is not None else cams.get("no2")
+            pm10 = measured.get("pm10")
+            no2 = measured.get("no2") if measured.get("no2") is not None else cams.get("no2")
             times.append(measured["pm2_5_at"])
         else:
             pm25 = cams.get("pm2_5")

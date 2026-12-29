@@ -12,6 +12,7 @@ from app.services.benchmarks import benchmark_payload
 from app.services.forecast_daily import load_daily_bundle
 from app.services.gios_training import TrainingSliceError, load_training_slice, slice_meta_public
 from app.services.openmeteo import MAX_YEARS, attach_cams_column
+from app.services.rate_limit import check_rate_limit, rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,9 @@ async def history(
     lat: float = Query(..., ge=-90, le=90),
     lon: float = Query(..., ge=-180, le=180),
     years: int = Query(3, ge=1, le=MAX_YEARS),
+    current_user: User = Depends(get_admin_user),
 ):
+    check_rate_limit("data_history", str(current_user.id), max_requests=12, window_seconds=60)
     meta, frame = await _training_frame(lat, lon, years, with_cams=False)
     try:
         result = await run_in_threadpool(history_summary, frame)
@@ -50,6 +53,7 @@ async def correlations(
     years: int = Query(3, ge=1, le=MAX_YEARS),
     current_user: User = Depends(get_admin_user),
 ):
+    check_rate_limit("data_corr", str(current_user.id), max_requests=10, window_seconds=60)
     meta, frame = await _training_frame(lat, lon, years, with_cams=True)
     try:
         return await run_in_threadpool(correlation_summary, frame, meta)
@@ -59,10 +63,15 @@ async def correlations(
 
 @router.get("/benchmarks", summary="Metryki modeli z uczciwych eksperymentów offline")
 async def benchmarks(current_user: User = Depends(get_current_user)):
+    check_rate_limit("data_benchmarks", str(current_user.id), max_requests=60, window_seconds=60)
     return benchmark_payload()
 
 
-@router.get("/daily-model", summary="Metadane wdrożonego modelu dobowego 1–5 dni")
+@router.get(
+    "/daily-model",
+    summary="Metadane wdrożonego modelu dobowego 1–5 dni",
+    dependencies=[Depends(rate_limit("data_daily_meta", max_requests=30, window_seconds=60))],
+)
 async def daily_model_meta():
     bundle = load_daily_bundle()
     if bundle is None:
@@ -76,5 +85,5 @@ async def daily_model_meta():
         "test_2024_f1": meta.get("test_2024_f1"),
         "test_2024_per_h": meta.get("test_2024_per_h"),
         "cities": meta.get("cities"),
-        "source": "wolumen /app/data/models/daily_ensemble.joblib",
+        "source": "pakiet produkcyjny daily_ensemble",
     }

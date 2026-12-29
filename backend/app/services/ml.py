@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -30,7 +31,6 @@ from sklearn.metrics import (
     roc_auc_score,
     roc_curve,
 )
-from sklearn.model_selection import TimeSeriesSplit
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import LabelEncoder, StandardScaler
@@ -39,6 +39,7 @@ from sklearn.utils.class_weight import compute_sample_weight
 from lightgbm import LGBMClassifier
 from xgboost import XGBClassifier
 
+from app.config import settings
 from app.services.air_quality import CLASS_LABELS, classify_pm25
 from app.services.explain_shap import make_background, shap_summary
 from app.services.features import (
@@ -497,11 +498,9 @@ def prepare_dataset(frame: pd.DataFrame):
         raise ValueError("Za mało danych do wytrenowania modeli.")
 
     features = features.copy()
-    features["history_age"] = 1.0
+    features["history_age"] = 0.0
     for column in HISTORY_COLUMNS:
         features[column] = hist[1][column].to_numpy()
-    medians = features.median().fillna(0.0).to_dict()
-    X = fill_missing(features, medians).reset_index(drop=True)
     times = times_all.reset_index(drop=True)
     y = pm.map(classify_pm25).astype(int).to_numpy()
 
@@ -510,7 +509,7 @@ def prepare_dataset(frame: pd.DataFrame):
             "W pobranych danych występuje tylko jedna klasa jakości powietrza, "
             "nie da się nauczyć klasyfikatora. Wybierz inną lokalizację."
         )
-    return X, y, times, {k: float(v) for k, v in medians.items()}, hist
+    return features.reset_index(drop=True), y, times, hist
 
 
 def _short_scores(model, X: pd.DataFrame, y: np.ndarray) -> dict[str, float | None]:
@@ -554,22 +553,32 @@ def train_models(
     notify = progress or (lambda message, fraction: None)
     notify("Przygotowuję cechy", 0.0)
 
-    X, y, times, medians, hist = prepare_dataset(frame)
+    raw_features, y, times, hist = prepare_dataset(frame)
     train_idx, test_idx, cutoff = chronological_split(times)
     if len(train_idx) < MIN_ROWS or len(test_idx) < 100:
         raise ValueError("Za mało danych, żeby podzielić je na część uczącą i testową.")
+
+    # Mediany wyłącznie ze zbioru treningowego (bez wycieku z roku testowego); history_age domyślnie 0.
+    medians = {
+        k: float(v)
+        for k, v in raw_features.iloc[train_idx].median().fillna(0.0).to_dict().items()
+    }
+    medians["history_age"] = 0.0
+    X = fill_missing(raw_features, medians).reset_index(drop=True)
 
     # Uczymy na mieszance: część godzin z historią (dziś/jutro), część bez (dalsze dni).
     ages = np.random.default_rng(RANDOM_STATE).choice([0, 1, 2], size=len(X), p=HISTORY_AGE_PROBABILITIES)
     X_mixed = apply_history(X, hist, medians, ages)
     X_train, y_train = X_mixed.iloc[train_idx], y[train_idx]
+    X_no_hist = apply_history(X, hist, medians, np.zeros(len(X), dtype=int))
+    X_train_no_hist = X_no_hist.iloc[train_idx]
     X_test_mixed = X_mixed.iloc[test_idx]
-    # Główne metryki: bez historii, czyli tak jak ocena dni 3-10 prognozy.
-    ages_none = np.zeros(len(X), dtype=int)
-    X_test = apply_history(X, hist, medians, ages_none).iloc[test_idx]
+    # Główne metryki: bez historii (sama pogoda — spójnie między testem a CV).
+    X_test = X_no_hist.iloc[test_idx]
     X_test_today = apply_history(X, hist, medians, np.full(len(X), 1)).iloc[test_idx]
     X_test_tomorrow = apply_history(X, hist, medians, np.full(len(X), 2)).iloc[test_idx]
     y_test = y[test_idx]
+    times_train = times.iloc[train_idx].reset_index(drop=True)
     times_test = times.iloc[test_idx]
     if len(np.unique(y_train)) < 2:
         raise ValueError("Zbiór treningowy zawiera tylko jedną klasę. Wybierz inną lokalizację.")
@@ -612,14 +621,22 @@ def train_models(
         started = time.perf_counter()
         estimator = build_estimator(algorithm, params)
 
+        # Czasowe okna CV liczone po dacie (prawdziwa 7-dniowa luka także dla wielu miast),
+        # oceniane na X_train_no_hist (spójnie z X_test).
         cv_folds = []
-        splitter = TimeSeriesSplit(n_splits=CV_SPLITS, gap=CV_GAP_HOURS)
-        for fold, (fit_idx, val_idx) in enumerate(splitter.split(X_train), start=1):
+        t0, t1 = times_train.min(), times_train.max()
+        span = t1 - t0
+        gap_td = pd.Timedelta(hours=CV_GAP_HOURS)
+        for fold in range(1, CV_SPLITS + 1):
             step(f"{label}: walidacja krzyżowa {fold}/{CV_SPLITS}")
-            if len(np.unique(y_train[fit_idx])) < 2:
+            val_start = t0 + span * (fold / (CV_SPLITS + 1))
+            val_end = t0 + span * ((fold + 1) / (CV_SPLITS + 1))
+            fit_idx = np.flatnonzero((times_train < val_start - gap_td).to_numpy())
+            val_idx = np.flatnonzero(((times_train >= val_start) & (times_train <= val_end)).to_numpy())
+            if len(fit_idx) < 100 or len(val_idx) < 50 or len(np.unique(y_train[fit_idx])) < 2:
                 continue
             fold_model = _fit(clone(estimator), algorithm, X_train.iloc[fit_idx], y_train[fit_idx])
-            fold_pred = fold_model.predict(X_train.iloc[val_idx])
+            fold_pred = fold_model.predict(X_train_no_hist.iloc[val_idx])
             cv_folds.append(
                 {
                     "fold": fold,
@@ -684,14 +701,17 @@ def explain_prediction(
     model = bundle["model"]
     features = bundle.get("features") or FEATURES
     medians = bundle["medians"]
-    when = when or datetime.now()
+    when = when or datetime.now(ZoneInfo(settings.NOTIFY_TIMEZONE))
 
     row = row_from_values(values, features, medians, when)
     probabilities = _full_proba(model, row)[0]
     predicted = int(np.argmax(probabilities))
+    has_history = "history_age" in row.columns and float(row["history_age"].iloc[0]) > 0.0
 
     contributions = []
     for key, group in FEATURE_GROUPS.items():
+        if key == "history" and not has_history:
+            continue
         members = [name for name in group["members"] if name in features]
         if not members:
             continue

@@ -74,6 +74,7 @@ class ForecastHistory(BaseModel):
 class ShortTermForecast(BaseModel):
     horizon_hours: int
     time: str
+    base_time: str | None = None
     model: ForecastModelOut
     offline_accuracy: float | None = None
 

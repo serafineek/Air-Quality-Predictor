@@ -41,6 +41,7 @@ class OpenMeteoError(Exception):
     """Raised when Open-Meteo cannot be reached or returns unusable data."""
 
 
+MAX_CACHE_ENTRIES = 512
 _cache: dict[tuple, tuple[float, object]] = {}
 
 
@@ -48,11 +49,22 @@ def _cache_get(key: tuple, ttl: int):
     entry = _cache.get(key)
     if entry and time.monotonic() - entry[0] < ttl:
         return entry[1]
+    if entry:
+        _cache.pop(key, None)
     return None
 
 
 def _cache_set(key: tuple, value: object) -> None:
-    _cache[key] = (time.monotonic(), value)
+    now = time.monotonic()
+    if len(_cache) >= MAX_CACHE_ENTRIES:
+        expired = [k for k, (ts, _) in _cache.items() if now - ts > TRAINING_TTL_SECONDS]
+        for k in expired:
+            _cache.pop(k, None)
+        if len(_cache) >= MAX_CACHE_ENTRIES:
+            oldest = sorted(_cache.items(), key=lambda kv: kv[1][0])[: MAX_CACHE_ENTRIES // 4]
+            for k, _ in oldest:
+                _cache.pop(k, None)
+    _cache[key] = (now, value)
 
 
 async def _get_json(client: httpx.AsyncClient, url: str, params: dict) -> dict:
@@ -127,7 +139,7 @@ async def fetch_current(lat: float, lon: float) -> dict:
                 {
                     "latitude": lat,
                     "longitude": lon,
-                    "current": "pm10,pm2_5,european_aqi",
+                    "current": "pm10,pm2_5,nitrogen_dioxide,european_aqi",
                     "timezone": "auto",
                 },
             ),
@@ -143,6 +155,7 @@ async def fetch_current(lat: float, lon: float) -> dict:
         "pressure": w.get("surface_pressure"),
         "pm2_5": a.get("pm2_5"),
         "pm10": a.get("pm10"),
+        "no2": a.get("nitrogen_dioxide"),
         "european_aqi": a.get("european_aqi"),
     }
     _cache_set(key, result)
@@ -215,7 +228,7 @@ async def fetch_history_frame(
                 "longitude": lon,
                 "start_date": chunk_start.isoformat(),
                 "end_date": chunk_end.isoformat(),
-                "timezone": "UTC",
+                "timezone": "auto",
             }
             weather, air = await asyncio.gather(
                 _get_json(client, ARCHIVE_URL, {**common, "hourly": EXTENDED_WEATHER_VARS}),
@@ -288,7 +301,7 @@ async def fetch_cams_hourly_range(
                 "longitude": lon,
                 "start_date": chunk_start.isoformat(),
                 "end_date": chunk_end.isoformat(),
-                "timezone": "UTC",
+                "timezone": "Etc/GMT-1",  # baza GIOŚ+ERA5 (extended_training.csv) używa stałego UTC+1
                 "hourly": "pm2_5",
             }
             try:
