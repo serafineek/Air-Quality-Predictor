@@ -90,7 +90,7 @@ HOLIDAYS = set().union(*(_holidays(y) for y in range(2020, 2031)))
 
 
 def daily_weather(frame: pd.DataFrame) -> pd.DataFrame:
-    """Agregaty dobowe z godzinowej ramki pogody — dokładnie jak w zbiorze treningowym."""
+    """Agregaty dobowe z godzinowej ramki pogody - dokładnie jak w zbiorze treningowym."""
     f = frame.copy()
     f["date"] = f["time"].dt.normalize()
     wd = np.deg2rad(pd.to_numeric(f.get("wind_direction"), errors="coerce").to_numpy(dtype=float))
@@ -137,7 +137,7 @@ def daily_weather(frame: pd.DataFrame) -> pd.DataFrame:
     agg["w_temp_amp"] = agg["w_temp_max"] - agg["w_temp_min"]
     agg["w_inversion"] = (1 / (1 + agg["w_blh_night_min"].clip(lower=1))) \
         * (1 / (1 + agg["w_wind_night_min"]))
-    # bezpieczne cechy sub-dobowe V3 (bez surowego BLH max/amp — toksyczne w treningu)
+    # bezpieczne cechy sub-dobowe V3 (bez surowego BLH max/amp - toksyczne w treningu)
     aft = f[f["time"].dt.hour.isin(AFTERNOON_HOURS)].groupby("date").agg(
         temp_aft=("temperature", "mean"),
     ).reset_index()
@@ -203,7 +203,7 @@ def oth_cams_daily(items: list[dict], names: list[str], exclude: str | None) -> 
     """Średnia dobowa CAMS PM2.5 po miastach treningowych z wyłączeniem `exclude`.
 
     Wejście: surowe odpowiedzi prognozy CAMS per punkt (kolejność = `names`).
-    Wyjście: ramka (date, cams_pm) — odpowiednik cechy oth_cams_d z treningu.
+    Wyjście: ramka (date, cams_pm) - odpowiednik cechy oth_cams_d z treningu.
     """
     frames = []
     for item, name in zip(items, names):
@@ -229,7 +229,7 @@ def build_daily_rows(
     past_weather: pd.DataFrame,
     oth_cams: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Wiersze cech (po jednym na dzień docelowy) — definicje identyczne jak w treningu.
+    """Wiersze cech (po jednym na dzień docelowy) - definicje identyczne jak w treningu.
 
     history: dobowe średnie pomiarów GIOŚ (kolumny pm2_5[, no2, pm10], indeks=data).
     past_weather: dobowe agregaty pogody z dni przeszłych (kolumna w_rain).
@@ -389,7 +389,7 @@ def build_daily_rows(
             continue
         cams_d = cams[cams["date"] == day]
         if cams_d.empty:
-            # Open-Meteo CAMS bywa puste przy limicie żądań — wiersz z NaN, mediany w predict_daily.
+            # Open-Meteo CAMS bywa puste przy limicie żądań - wiersz z NaN, mediany w predict_daily.
             cams_pm = cams_pm10 = cams_no2 = np.nan
         else:
             cams_pm = float(cams_d["cams_pm"].iloc[0])

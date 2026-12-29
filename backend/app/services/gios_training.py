@@ -108,5 +108,5 @@ def load_training_slice(lat: float, lon: float, years: int) -> tuple[dict, pd.Da
 
 
 def slice_meta_public(meta: dict) -> dict:
-    """Metadane do UI — bez ścieżek systemowych."""
+    """Metadane do UI - bez ścieżek systemowych."""
     return {key: meta.get(key) for key in meta if key != "csv_path"}

@@ -573,7 +573,7 @@ def train_models(
     X_no_hist = apply_history(X, hist, medians, np.zeros(len(X), dtype=int))
     X_train_no_hist = X_no_hist.iloc[train_idx]
     X_test_mixed = X_mixed.iloc[test_idx]
-    # Główne metryki: bez historii (sama pogoda — spójnie między testem a CV).
+    # Główne metryki: bez historii (sama pogoda - spójnie między testem a CV).
     X_test = X_no_hist.iloc[test_idx]
     X_test_today = apply_history(X, hist, medians, np.full(len(X), 1)).iloc[test_idx]
     X_test_tomorrow = apply_history(X, hist, medians, np.full(len(X), 2)).iloc[test_idx]

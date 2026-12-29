@@ -33,7 +33,7 @@ if settings.DATABASE_URL.startswith("sqlite"):
             cursor.execute(f"PRAGMA journal_mode={_SQLITE_JOURNAL_MODE}")
             cursor.execute("PRAGMA synchronous=NORMAL")
         except Exception:
-            # Na udziałach sieciowych (np. SMB Azure Files) WAL może nie być wspierany — fallback do domyślnego trybu.
+            # Na udziałach sieciowych (np. SMB Azure Files) WAL może nie być wspierany - fallback do domyślnego trybu.
             pass
         cursor.execute("PRAGMA busy_timeout=5000")
         cursor.execute("PRAGMA foreign_keys=ON")

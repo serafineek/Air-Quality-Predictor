@@ -106,7 +106,7 @@ def login(credentials: UserLogin, db: Session = Depends(get_db)):
 
     user = db.query(User).filter(User.email == normalized_email).first()
     if user is None:
-        # Stały czas odpowiedzi (dummy bcrypt) — utrudnia enumerację zarejestrowanych kont.
+        # Stały czas odpowiedzi (dummy bcrypt) - utrudnia enumerację zarejestrowanych kont.
         verify_password(credentials.password, DUMMY_PASSWORD_HASH)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -144,7 +144,7 @@ function History() {
                       ? ` (${formatNumber(data.source.distance_km, 0)} km od ${location.name})`
                       : ''}{' '}
                     ({data.source.pm2_5_source}, {formatNumber(data.n_hours, 0)} godz. ·{' '}
-                    {formatDate(data.period_start)} – {formatDate(data.period_end)}).{' '}
+                    {formatDate(data.period_start)} - {formatDate(data.period_end)}).{' '}
                   </>
                 )}
                 {worst && best && worst.year !== best.year && (

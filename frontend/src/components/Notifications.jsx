@@ -117,7 +117,7 @@ function Notifications() {
             onClick={requestVerify}
             disabled={busy || verifySent}
           >
-            {verifySent ? 'Wysłano link — sprawdź skrzynkę' : 'Wyślij link potwierdzający'}
+            {verifySent ? 'Wysłano link - sprawdź skrzynkę' : 'Wyślij link potwierdzający'}
           </button>
         </div>
       )}
@@ -178,7 +178,7 @@ function Notifications() {
 
       {!state.smtp_configured && (
         <p className="notify-hint">
-          Serwer pocztowy nie jest jeszcze skonfigurowany — podgląd działa, ale wiadomości nie są wysyłane.
+          Serwer pocztowy nie jest jeszcze skonfigurowany - podgląd działa, ale wiadomości nie są wysyłane.
         </p>
       )}
       {state.smtp_configured && !state.sending_active && (

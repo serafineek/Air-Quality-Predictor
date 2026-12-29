@@ -7,11 +7,11 @@ import '../styles/Statistics.css';
 function MetricCells({ row }) {
   return (
     <>
-      <td className="num">{row.accuracy != null ? formatPercent(row.accuracy, 2) : '—'}</td>
+      <td className="num">{row.accuracy != null ? formatPercent(row.accuracy, 2) : '-'}</td>
       <td className="num">
-        {row.balanced_accuracy != null ? formatPercent(row.balanced_accuracy, 2) : '—'}
+        {row.balanced_accuracy != null ? formatPercent(row.balanced_accuracy, 2) : '-'}
       </td>
-      <td className="num">{row.f1 != null ? formatPercent(row.f1, 2) : '—'}</td>
+      <td className="num">{row.f1 != null ? formatPercent(row.f1, 2) : '-'}</td>
     </>
   );
 }

@@ -14,7 +14,7 @@ BENCHMARKS = {
             "columns": ["model", "accuracy", "balanced_accuracy", "f1"],
             "rows": [
                 {
-                    "model": "Persystencja (+1 h — klasa sprzed godziny)",
+                    "model": "Persystencja (+1 h - klasa sprzed godziny)",
                     "accuracy": 0.9158,
                     "balanced_accuracy": 0.8943,
                     "f1": 0.8943,
@@ -60,7 +60,7 @@ BENCHMARKS = {
         {
             "id": "daily",
             "title": "Prognoza dobowa (1–5 dni)",
-            "subtitle": "Test offline 2024 (6 miast GIOŚ, archiwum ERA5/CAMS, luka 7 dni — w prognozie na żywo błąd rośnie z błędem pogody NWP)",
+            "subtitle": "Test offline 2024 (6 miast GIOŚ, archiwum ERA5/CAMS, luka 7 dni - w prognozie na żywo błąd rośnie z błędem pogody NWP)",
             "columns": ["model", "accuracy", "balanced_accuracy", "f1"],
             "rows": [
                 {
@@ -88,7 +88,7 @@ BENCHMARKS = {
         },
         {
             "id": "daily_per_h",
-            "title": "Prognoza dobowa — trafność na kolejne dni",
+            "title": "Prognoza dobowa - trafność na kolejne dni",
             "subtitle": "Test 2024, osobny zespół dwugałęziowy dla horyzontu +1…+5 dni",
             "columns": ["model", "accuracy", "balanced_accuracy", "f1"],
             "rows": [

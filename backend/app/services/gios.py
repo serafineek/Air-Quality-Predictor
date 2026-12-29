@@ -141,7 +141,7 @@ async def _recent_series(client: httpx.AsyncClient, sensor_id: int) -> pd.Series
         series = _rows_to_series(body.get("Lista danych pomiarowych", []))
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code in (400, 404):
-            # Nieaktywne/archiwalne stanowisko na stacji — pamiętaj pusty wynik, żeby nie odpytywać co sekundę.
+            # Nieaktywne/archiwalne stanowisko na stacji - pamiętaj pusty wynik, żeby nie odpytywać co sekundę.
             series = pd.Series(dtype=float)
             _data_cache_set(sensor_id, series)
             return series
@@ -254,7 +254,7 @@ async def _long_series(
 
 async def fetch_daily_history(lat: float, lon: float, days: int = 21) -> pd.DataFrame | None:
     """Dobowe średnie pomiarów (PM2.5, NO2, PM10) z ostatnich ~`days` dób z najbliższej
-    stacji GIOŚ — historia dla dobowego modelu prognozy. Indeks: data (czas warszawski)."""
+    stacji GIOŚ - historia dla dobowego modelu prognozy. Indeks: data (czas warszawski)."""
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
             stations = await _load_stations(client)
@@ -328,7 +328,7 @@ async def fetch_daily_history(lat: float, lon: float, days: int = 21) -> pd.Data
     return None
 
 
-# Starszy odczyt traktujemy jak brak danych – wtedy zostaje model CAMS jako fallback.
+# Starszy odczyt traktujemy jak brak danych - wtedy zostaje model CAMS jako fallback.
 MAX_MEASUREMENT_AGE_HOURS = 6
 
 

@@ -1,6 +1,6 @@
 /* ===== Mapa miejscowości (Leaflet) ===== */
 .city-map-wrapper {
-  /* Osobny kontekst stacking – panele Leaflet (z-index 400+) nie przykrywają
+  /* Osobny kontekst stacking - panele Leaflet (z-index 400+) nie przykrywają
      listy podpowiedzi z wyszukiwarki miast. */
   position: relative;
   isolation: isolate;

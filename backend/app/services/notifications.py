@@ -40,7 +40,7 @@ ADVICE = {
     ],
     2: [
         "Przewidywane stężenie PM2.5 przekracza 35 µg/m³ (próg dobowy US EPA).",
-        "Ogranicz dłuższy lub intensywny wysiłek na zewnątrz — zwłaszcza dzieci, seniorzy, astmatycy i osoby z chorobami serca.",
+        "Ogranicz dłuższy lub intensywny wysiłek na zewnątrz - zwłaszcza dzieci, seniorzy, astmatycy i osoby z chorobami serca.",
         "Wietrz krótko poza godzinami szczytu grzewczego; jeśli masz oczyszczacz powietrza, włącz go.",
         "Przy silnym zadymieniu lub dłuższym pobycie na zewnątrz rozważ maseczkę z filtrem FFP2.",
     ],
@@ -221,7 +221,7 @@ async def build_digest(user: User, db) -> dict:
         "<div style='background:#fff;border-radius:10px;padding:20px;"
         "box-shadow:0 1px 4px rgba(0,0,0,.08)'>"
         f"<p style='margin:0 0 12px'>Cześć <b>{escape(user.username)}</b>,</p>"
-        f"<p style='margin:0 0 16px;color:#444'>Alert jakości powietrza — "
+        f"<p style='margin:0 0 16px;color:#444'>Alert jakości powietrza - "
         f"<b>{escape(city)}</b>, {word} ({target})</p>"
         f"<div style='display:inline-block;padding:8px 14px;border-radius:999px;"
         f"background:{badge_bg};color:{accent};font-weight:700;font-size:15px'>{escape(badge)}</div>"
@@ -304,7 +304,7 @@ async def send_verification_email(user: User, token: str) -> None:
     """Send an email confirmation link so only verified mailboxes receive alerts."""
     base = settings.APP_URL.rstrip("/")
     url = f"{base}/verify-email?token={token}"
-    subject = "AirQ — potwierdź swój adres e-mail"
+    subject = "AirQ - potwierdź swój adres e-mail"
     text = (
         f"Cześć {user.username},\n\n"
         f"potwierdź swój adres e-mail, aby włączyć powiadomienia o jakości powietrza w AirQ:\n"

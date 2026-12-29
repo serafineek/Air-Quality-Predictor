@@ -280,7 +280,7 @@ async def train_csv(
             if job["user_id"] == current_user.id and job["status"] == "running":
                 raise HTTPException(
                     status_code=409,
-                    detail="Trening już trwa — poczekaj na jego zakończenie przed wgraniem nowego pliku.",
+                    detail="Trening już trwa - poczekaj na jego zakończenie przed wgraniem nowego pliku.",
                 )
         try:
             specs = json.loads(models)

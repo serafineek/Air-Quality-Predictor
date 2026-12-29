@@ -337,7 +337,7 @@ function Models() {
         <section className="results">
           <h2 className="results-csv-title">Wyniki ostatniego treningu</h2>
           <p className="results-lede">
-            <strong>{batch.city || 'Wybrany punkt'}</strong> · {formatDate(ds.period_start)} –{' '}
+            <strong>{batch.city || 'Wybrany punkt'}</strong> · {formatDate(ds.period_start)} -{' '}
             {formatDate(ds.period_end)} ({formatNumber(ds.years ?? 0, 1)} lat, {ds.n_features ?? 4}{' '}
             cech). Trening: {formatNumber(ds.n_train, 0)} godz. (do {formatDate(ds.train_end)}),
             test: {formatNumber(ds.n_test, 0)} godz. (od {formatDate(ds.test_start)}).
@@ -432,7 +432,7 @@ function Models() {
                       {formatFixed(model.metrics.cv_f1_mean)}
                       {model.metrics.cv_f1_std != null && ` ± ${formatFixed(model.metrics.cv_f1_std)}`}
                     </td>
-                    <td>{model.seconds != null ? `${formatNumber(model.seconds, 0)} s` : '—'}</td>
+                    <td>{model.seconds != null ? `${formatNumber(model.seconds, 0)} s` : '-'}</td>
                   </tr>
                 ))}
               </tbody>

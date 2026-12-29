@@ -39,7 +39,7 @@ const escapeHtml = (text) =>
     "'": '&#39;',
   })[c]);
 
-const val = (v) => (v == null ? '–' : formatNumber(v, 0));
+const val = (v) => (v == null ? '-' : formatNumber(v, 0));
 
 // Znacznik miasta wojewódzkiego: kropka, nazwa i wartości pyłów obok niej.
 function cityIcon(region, active) {

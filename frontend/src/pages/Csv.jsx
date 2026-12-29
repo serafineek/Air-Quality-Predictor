@@ -148,7 +148,7 @@ function Csv({ embedded = false }) {
                 {result.rows.slice(0, PREVIEW_ROWS).map((r) => (
                   <tr key={r.row}>
                     <td>{r.row}</td>
-                    <td>{r.time ? r.time.slice(0, 16) : '—'}</td>
+                    <td>{r.time ? r.time.slice(0, 16) : '-'}</td>
                     <td>{formatNumber(r.temperature, 1)}</td>
                     <td>{formatNumber(r.humidity, 0)}</td>
                     <td>{formatNumber(r.wind_speed, 1)}</td>
@@ -166,7 +166,7 @@ function Csv({ embedded = false }) {
           </div>
           {result.rows.length > PREVIEW_ROWS && (
             <p className="footnote">
-              Podgląd pierwszych {PREVIEW_ROWS} wierszy — komplet w pobranym pliku.
+              Podgląd pierwszych {PREVIEW_ROWS} wierszy - komplet w pobranym pliku.
             </p>
           )}
         </section>

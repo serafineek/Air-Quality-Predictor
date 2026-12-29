@@ -28,7 +28,7 @@ REGIONS_TTL_SECONDS = 600
 FORECAST_DAYS = 10
 # Prognoza stężeń CAMS jest dostępna tylko na kilka dni do przodu.
 AIR_FORECAST_DAYS = 5
-# Archiwum pogody ma kilkudniowe opóźnienie – kończymy okno danych kilka dni wstecz.
+# Archiwum pogody ma kilkudniowe opóźnienie - kończymy okno danych kilka dni wstecz.
 ARCHIVE_LAG_DAYS = 6
 TRAINING_YEARS = 3
 MAX_YEARS = 5
@@ -239,13 +239,13 @@ async def fetch_history_frame(
                 raise OpenMeteoError(f"archiwum pogody: {weather}")
             if isinstance(air, Exception):
                 logger.warning(
-                    "Brak danych jakości powietrza dla %s – %s: %s", chunk_start, chunk_end, air
+                    "Brak danych jakości powietrza dla %s - %s: %s", chunk_start, chunk_end, air
                 )
                 continue
             try:
                 frames.append(_chunk_frame(weather, air))
             except OpenMeteoError as exc:
-                logger.warning("Pusty fragment %s – %s: %s", chunk_start, chunk_end, exc)
+                logger.warning("Pusty fragment %s - %s: %s", chunk_start, chunk_end, exc)
 
     if not frames:
         raise OpenMeteoError("Open-Meteo nie zwróciło danych jakości powietrza dla tego punktu.")
@@ -308,7 +308,7 @@ async def fetch_cams_hourly_range(
                 air = await _get_json(client, AIR_QUALITY_URL, common)
                 frames.append(_air_pm_chunk(air))
             except Exception as exc:  # noqa: BLE001
-                logger.warning("Brak CAMS %s – %s: %s", chunk_start, chunk_end, exc)
+                logger.warning("Brak CAMS %s - %s: %s", chunk_start, chunk_end, exc)
 
     if not frames:
         raise OpenMeteoError("Nie udało się pobrać archiwum CAMS dla tego okresu.")
@@ -403,7 +403,7 @@ async def fetch_air_forecast_for_points(
     points: list[tuple[float, float]], forecast_days: int = AIR_FORECAST_DAYS
 ) -> list[dict]:
     """Godzinowa prognoza CAMS (PM2.5/PM10/NO2) dla wielu punktów jednym żądaniem
-    (kesz 30 min). Surowe odpowiedzi w kolejności `points` — do cech regionalnych
+    (kesz 30 min). Surowe odpowiedzi w kolejności `points` - do cech regionalnych
     modelu dobowego (średnia CAMS pozostałych miast treningowych)."""
     key = ("air-forecast-points",
            tuple((round(lat, 2), round(lon, 2)) for lat, lon in points), forecast_days)

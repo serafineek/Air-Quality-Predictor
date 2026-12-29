@@ -11,7 +11,7 @@ from app.services.features import FEATURE_LABELS, build_features, history_tables
 MONTHS_PL = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]
 WEEKDAYS_PL = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
 
-# Cechy z sygnałem (jak w treningu); słabsze korelacje pogody zostają — to fizyka, nie ozdoba.
+# Cechy z sygnałem (jak w treningu); słabsze korelacje pogody zostają - to fizyka, nie ozdoba.
 CORR_CANDIDATES = [
     "temperature",
     "humidity",
@@ -38,7 +38,7 @@ CORR_LABELS = {
 }
 
 INTERPRETATION_PL = (
-    "Dla pogody i PM2.5 z pomiaru GIOŚ typowe |r| Pearsona to około 0,3–0,45 — to realny zakres, "
+    "Dla pogody i PM2.5 z pomiaru GIOŚ typowe |r| Pearsona to około 0,3–0,45 - to realny zakres, "
     "a nie błąd danych; silniejszy liniowy sygnał dają zwykle lagi pomiaru i model CAMS jako cecha pomocnicza."
 )
 

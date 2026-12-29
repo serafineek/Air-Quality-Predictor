@@ -160,7 +160,7 @@ async def get_forecast(
             try:
                 bundle = load_bundle(run)
             except OSError:
-                bundle = None  # plik modelu zniknął – pokażemy samą pogodę i CAMS
+                bundle = None  # plik modelu zniknął - pokażemy samą pogodę i CAMS
 
     # Prognoza na stronie głównej: model dobowy na dni 1–5 (fallback do modelu CSV gdy brak pakietu).
     bundle_for_cards = bundle
@@ -215,7 +215,7 @@ async def get_forecast(
             except Exception as exc:
                 logger.warning("Hourly nowcast failed: %s", exc)
 
-        # Bez dodatkowych 6× CAMS przy każdej prognozie (limit Open-Meteo) — oth_cams_d z mediany.
+        # Bez dodatkowych 6× CAMS przy każdej prognozie (limit Open-Meteo) - oth_cams_d z mediany.
         oth_cams = None
         if daily_bundle is not None and history is not None and city is not None:
             try:
@@ -251,7 +251,7 @@ async def get_forecast(
                         "distance_km": history.attrs["distance_km"],
                         "last": history.attrs["last"],
                     }
-            except Exception as exc:  # model dobowy jest dodatkiem — prognoza zostaje
+            except Exception as exc:  # model dobowy jest dodatkiem - prognoza zostaje
                 logger.warning("Daily model failed: %s", exc)
 
     if daily_bundle is not None:
@@ -263,7 +263,7 @@ async def get_forecast(
                 day["model_note"] = "Klasyfikacja PM2.5 obejmuje pierwszych 5 dni prognozy."
             elif not daily_used:
                 day["model_note"] = (
-                    "Brak aktualnej historii stacji GIOŚ w promieniu 40 km — "
+                    "Brak aktualnej historii stacji GIOŚ w promieniu 40 km - "
                     "orientacyjnie dostępna jest prognoza modelu CAMS."
                 )
 
@@ -361,7 +361,7 @@ async def get_regions_air():
         )
     measured_count = sum(1 for r in regions if r["measured"])
     source = (
-        f"GIOŚ – pomiary stacyjne ({measured_count}/{len(regions)} miast), "
+        f"GIOŚ - pomiary stacyjne ({measured_count}/{len(regions)} miast), "
         "Open-Meteo CAMS: O₃, AQI i uzupełnienia"
         if measured_count
         else "Open-Meteo (model CAMS), odczyt dla miasta wojewódzkiego"

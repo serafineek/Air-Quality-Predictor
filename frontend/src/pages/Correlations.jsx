@@ -77,7 +77,7 @@ function Correlations({ embedded = false }) {
               {data.source.city !== location.name && data.source.distance_km != null
                 ? ` (${formatNumber(data.source.distance_km, 0)} km od ${location.name})`
                 : ''}{' '}
-              · {formatNumber(data.n_hours, 0)} godz. ({formatDate(data.source.period_start)} –{' '}
+              · {formatNumber(data.n_hours, 0)} godz. ({formatDate(data.source.period_start)} -{' '}
               {formatDate(data.source.period_end)}).
             </p>
           )}
@@ -139,7 +139,7 @@ function Correlations({ embedded = false }) {
 
           <div className="insight-pair">
             <section className="insight-section">
-              <h2>Wiatr — rozrzut</h2>
+              <h2>Wiatr - rozrzut</h2>
               <ScatterChart
                 points={data.scatter.wind}
                 xLabel="wiatr (km/h)"
@@ -148,7 +148,7 @@ function Correlations({ embedded = false }) {
               />
             </section>
             <section className="insight-section">
-              <h2>Temperatura — rozrzut</h2>
+              <h2>Temperatura - rozrzut</h2>
               <ScatterChart
                 points={data.scatter.temperature}
                 xLabel="temperatura (°C)"

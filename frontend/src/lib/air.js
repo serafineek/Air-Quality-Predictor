@@ -157,7 +157,7 @@ export const METRICS = [
 ];
 
 export function formatNumber(value, digits = 1) {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '-';
   return Number(value).toLocaleString('pl-PL', {
     minimumFractionDigits: 0,
     maximumFractionDigits: digits,
@@ -165,7 +165,7 @@ export function formatNumber(value, digits = 1) {
 }
 
 export function formatFixed(value, digits = 3) {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '-';
   return Number(value).toLocaleString('pl-PL', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
@@ -173,12 +173,12 @@ export function formatFixed(value, digits = 3) {
 }
 
 export function formatPercent(fraction, digits = 0) {
-  if (fraction === null || fraction === undefined || Number.isNaN(Number(fraction))) return '—';
+  if (fraction === null || fraction === undefined || Number.isNaN(Number(fraction))) return '-';
   return `${formatNumber(Number(fraction) * 100, digits)}%`;
 }
 
 export function formatConfidence(fraction) {
-  if (fraction === null || fraction === undefined || Number.isNaN(Number(fraction))) return '—';
+  if (fraction === null || fraction === undefined || Number.isNaN(Number(fraction))) return '-';
   const n = Number(fraction);
   if (n >= 0.995) return '>99%';
   return formatPercent(n, 0);

@@ -158,11 +158,11 @@ function Profile() {
           <dl className="ledger profile-ledger">
             <div className="ledger-row">
               <dt>Nazwa użytkownika</dt>
-              <dd>{user?.username || '—'}</dd>
+              <dd>{user?.username || '-'}</dd>
             </div>
             <div className="ledger-row">
               <dt>Adres e-mail</dt>
-              <dd>{user?.email || '—'}</dd>
+              <dd>{user?.email || '-'}</dd>
             </div>
             <div className="ledger-row">
               <dt>Rola</dt>

@@ -79,7 +79,6 @@ function DayCard({ day }) {
     : day.cams_level
       ? { key: day.cams_level.key, label: day.cams_level.label }
       : null;
-  const classProb = day.model ? day.model.probabilities[day.model.predicted_class] : null;
 
   return (
     <li className="day-card" data-level={level?.key}>
@@ -115,7 +114,6 @@ function DayCard({ day }) {
                 />
               ))}
             </div>
-            <p className="day-caption">Pewność: {formatConfidence(classProb)}</p>
           </>
         ) : day.cams_level ? (
           <>
@@ -125,7 +123,7 @@ function DayCard({ day }) {
             </p>
           </>
         ) : (
-          <p className="day-level is-empty">—</p>
+          <p className="day-level is-empty">-</p>
         )}
       </div>
 
@@ -230,7 +228,7 @@ function ForecastStrip({ latitude, longitude }) {
       <ShortTermStrip items={shortTerm} />
 
       <div className="forecast-head">
-        <h2 id="forecast-title">Prognoza dobowa — 5 dni</h2>
+        <h2 id="forecast-title">Prognoza dobowa - 5 dni</h2>
 
         {days.length > 0 && (
           <div className="forecast-nav">

@@ -130,10 +130,6 @@ function Dashboard() {
                     {LEVELS[level.key].advice}
                   </p>
                   <AirScale value={air.pm2_5} thresholds={air.thresholds} />
-                  <p className="footnote scale-note">
-                    Skala wg dobowych progów WHO (≤15 µg/m³) i US EPA (&gt;35 µg/m³), zastosowanych tu
-                    także do odczytów godzinowych — surowsza niż indeks GIOŚ.
-                  </p>
                 </>
               ) : (
                 <p className="reading-line">
