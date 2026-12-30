@@ -287,6 +287,15 @@ PY
       -o none
   fi
 
+  # Ustaw przyjazną nazwę nadawcy "AirQ" zamiast domyślnego "DoNotReply"
+  az communication email domain sender-username update \
+    --resource-group "$RG" \
+    --email-service-name "$ECS_NAME" \
+    --domain-name "AzureManagedDomain" \
+    --sender-username "donotreply" \
+    --display-name "AirQ" \
+    -o none 2>/dev/null || true
+
   local DOMAIN_ID MAIL_DOMAIN ACS_SENDER ACS_CONN
   DOMAIN_ID="$(az communication email domain show \
     --resource-group "$RG" \
